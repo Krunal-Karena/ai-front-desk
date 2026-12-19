@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+/**
+ * Every environment variable the server needs, with its rules.
+ *
+ * TypeScript types disappear at runtime: `process.env.DATABASE_URL` is typed
+ * `string | undefined` and nothing stops it from being missing or malformed.
+ * Zod checks the real values once, at startup, and gives us a typed object.
+ *
+ * Add variables here as tasks need them (API keys, auth secret, ...).
+ */
+export const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z.url({
+    protocol: /^postgres(ql)?$/,
+    error: "must be a postgres:// or postgresql:// connection URL",
+  }),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Validates a raw env source (normally `process.env`).
+ * Throws one readable error listing every problem, so a misconfigured deploy
+ * fails immediately instead of later with a confusing database error.
+ */
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const result = envSchema.safeParse(source);
+  if (result.success) return result.data;
+
+  const problems = result.error.issues
+    .map((issue) => {
+      const name = issue.path.join(".");
+      const message = issue.code === "invalid_type" ? "is required" : issue.message;
+      return `  - ${name} ${message}`;
+    })
+    .join("\n");
+
+  throw new Error(
+    `Invalid environment variables:\n${problems}\nCopy .env.example to .env and fill it in.`,
+  );
+}
