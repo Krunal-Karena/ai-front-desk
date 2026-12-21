@@ -1,5 +1,7 @@
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
+export * from "./auth-schema";
+
 /**
  * Database schema, the single source of truth for tables.
  * Change it here, then run `pnpm db:generate` to produce a SQL migration in drizzle/.

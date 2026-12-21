@@ -4,6 +4,8 @@ import { parseEnv } from "./schema";
 const valid = {
   NODE_ENV: "test",
   DATABASE_URL: "postgres://postgres:postgres@localhost:5432/ai_front_desk",
+  BETTER_AUTH_SECRET: "x".repeat(32),
+  BETTER_AUTH_URL: "http://localhost:3000",
 };
 
 describe("parseEnv", () => {
@@ -12,12 +14,12 @@ describe("parseEnv", () => {
   });
 
   it("defaults NODE_ENV to development", () => {
-    expect(parseEnv({ DATABASE_URL: valid.DATABASE_URL }).NODE_ENV).toBe("development");
+    expect(parseEnv({ ...valid, NODE_ENV: undefined }).NODE_ENV).toBe("development");
   });
 
   it("accepts the postgresql:// scheme too", () => {
     const url = "postgresql://user:pw@db.example.com/app";
-    expect(parseEnv({ DATABASE_URL: url }).DATABASE_URL).toBe(url);
+    expect(parseEnv({ ...valid, DATABASE_URL: url }).DATABASE_URL).toBe(url);
   });
 
   it("reports a missing variable by name", () => {
@@ -25,8 +27,14 @@ describe("parseEnv", () => {
   });
 
   it("rejects a non-postgres URL", () => {
-    expect(() => parseEnv({ DATABASE_URL: "https://example.com" })).toThrow(
+    expect(() => parseEnv({ ...valid, DATABASE_URL: "https://example.com" })).toThrow(
       /DATABASE_URL must be a postgres/,
+    );
+  });
+
+  it("rejects a short auth secret", () => {
+    expect(() => parseEnv({ ...valid, BETTER_AUTH_SECRET: "too-short" })).toThrow(
+      /BETTER_AUTH_SECRET must be at least 32 characters/,
     );
   });
 

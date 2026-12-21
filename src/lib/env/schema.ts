@@ -15,6 +15,10 @@ export const envSchema = z.object({
     protocol: /^postgres(ql)?$/,
     error: "must be a postgres:// or postgresql:// connection URL",
   }),
+  // Signs session cookies. Generate with: openssl rand -base64 32
+  BETTER_AUTH_SECRET: z.string().min(32, { error: "must be at least 32 characters" }),
+  // Public origin of the app, e.g. http://localhost:3000 (used for cookies and redirects).
+  BETTER_AUTH_URL: z.url(),
 });
 
 export type Env = z.infer<typeof envSchema>;
