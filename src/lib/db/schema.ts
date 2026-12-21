@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { user } from "./auth-schema";
 
 export * from "./auth-schema";
 
@@ -16,13 +17,22 @@ const timestamps = {
     .$onUpdate(() => new Date()),
 };
 
-/** A business using the receptionist. Owner and settings columns arrive in tasks 0.3 / 1.1. */
-export const businesses = pgTable("businesses", {
-  // UUIDs don't reveal how many businesses exist and can't be guessed from a neighbor's ID.
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  ...timestamps,
-});
+/** A business using the receptionist. Settings columns arrive in task 1.1. */
+export const businesses = pgTable(
+  "businesses",
+  {
+    // UUIDs don't reveal how many businesses exist and can't be guessed from a neighbor's ID.
+    id: uuid("id").primaryKey().defaultRandom(),
+    // The signed-in user who manages this business (one owner; teams are out of scope).
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    ...timestamps,
+  },
+  // Every dashboard query filters by owner, so index it.
+  (table) => [index("businesses_owner_id_idx").on(table.ownerId)],
+);
 
 export type Business = typeof businesses.$inferSelect;
 export type NewBusiness = typeof businesses.$inferInsert;
