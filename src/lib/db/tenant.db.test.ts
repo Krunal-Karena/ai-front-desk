@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { generatePublicKey } from "@/lib/business/public-key";
 import { db } from "./client";
 import { businesses, user } from "./schema";
 import { getOwnedBusiness, requireOwnedBusiness } from "./tenant";
@@ -15,7 +16,10 @@ async function createUser(id: string) {
 }
 
 async function createBusiness(ownerId: string, name: string) {
-  const [row] = await db.insert(businesses).values({ ownerId, name }).returning();
+  const [row] = await db
+    .insert(businesses)
+    .values({ ownerId, name, publicKey: generatePublicKey() })
+    .returning();
   return row!;
 }
 

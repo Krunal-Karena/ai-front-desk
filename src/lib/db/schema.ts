@@ -1,4 +1,6 @@
-import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -17,7 +19,10 @@ const timestamps = {
     .$onUpdate(() => new Date()),
 };
 
-/** A business using the receptionist. Settings columns arrive in task 1.1. */
+/** Drives per-type behavior later (e.g. "no medical advice" rules for clinics). */
+export const businessType = pgEnum("business_type", BUSINESS_TYPES);
+
+/** A business using the receptionist. Values are validated by businessSettingsSchema. */
 export const businesses = pgTable(
   "businesses",
   {
@@ -28,6 +33,25 @@ export const businesses = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    type: businessType("type").notNull().default("other"),
+    // IANA name ("America/Chicago"), not an offset: offsets change with DST.
+    timezone: text("timezone").notNull().default("America/New_York"),
+    // Weekly schedule; always read/written whole, so jsonb instead of a separate table.
+    openingHours: jsonb("opening_hours")
+      .$type<OpeningHours>()
+      .notNull()
+      .default(DEFAULT_OPENING_HOURS),
+    appointmentMinutes: integer("appointment_minutes").notNull().default(30),
+    // Where "talk to a human" requests go.
+    handoffEmail: text("handoff_email"),
+    handoffPhone: text("handoff_phone"),
+    // Websites allowed to embed the widget, as normalized origins ("https://example.com").
+    allowedOrigins: text("allowed_origins")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    // Identifies the business in the widget's <script> tag. Public, not a secret.
+    publicKey: text("public_key").notNull().unique(),
     ...timestamps,
   },
   // Every dashboard query filters by owner, so index it.

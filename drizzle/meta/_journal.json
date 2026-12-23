@@ -29,6 +29,13 @@
       "when": 1797855460127,
       "tag": "0003_add-business-owner",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798040056177,
+      "tag": "0004_add-business-settings",
+      "breakpoints": true
     }
   ]
 }
