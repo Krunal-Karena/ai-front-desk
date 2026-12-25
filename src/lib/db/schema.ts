@@ -1,6 +1,18 @@
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
+import { SOURCE_STATUSES, SOURCE_TYPES } from "../sources/input";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -60,3 +72,43 @@ export const businesses = pgTable(
 
 export type Business = typeof businesses.$inferSelect;
 export type NewBusiness = typeof businesses.$inferInsert;
+
+export const sourceType = pgEnum("source_type", SOURCE_TYPES);
+export const sourceStatus = pgEnum("source_status", SOURCE_STATUSES);
+
+/**
+ * Knowledge a business gives us: a website to crawl, pasted FAQs, or an uploaded file.
+ * For FAQs and files we keep only the extracted text (no file storage needed).
+ * Ingestion (Phase 2) turns sources into chunks + embeddings and updates `status`.
+ */
+export const sources = pgTable(
+  "sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    type: sourceType("type").notNull(),
+    status: sourceStatus("status").notNull().default("pending"),
+    title: text("title").notNull(),
+    url: text("url"), // type = url
+    content: text("content"), // type = faq | file (normalized plain text)
+    fileName: text("file_name"), // type = file
+    byteSize: integer("byte_size"), // type = file (original upload size)
+    error: text("error"), // why ingestion failed, shown to the owner
+    ...timestamps,
+  },
+  (table) => [
+    index("sources_business_id_idx").on(table.businessId),
+    // The same website can't be added twice to one business. NULL urls (faq/file) don't collide.
+    uniqueIndex("sources_business_id_url_unique").on(table.businessId, table.url),
+    // The database itself guarantees each type has the field it needs.
+    check(
+      "sources_type_fields_check",
+      sql`(${table.type} = 'url' and ${table.url} is not null)
+        or (${table.type} <> 'url' and ${table.content} is not null)`,
+    ),
+  ],
+);
+
+export type Source = typeof sources.$inferSelect;
