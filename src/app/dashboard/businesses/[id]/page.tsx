@@ -8,6 +8,7 @@ import { settingsToFormValues } from "@/lib/business/settings-form";
 import { requireOwnedBusiness } from "@/lib/db/tenant";
 import { updateBusinessAction } from "../actions";
 import { BusinessForm } from "../business-form";
+import { BusinessTabs } from "./business-tabs";
 import { EmbedSnippet } from "./embed-snippet";
 
 export const metadata: Metadata = { title: "Business settings · AI Front Desk" };
@@ -37,6 +38,7 @@ async function BusinessSettings({ params }: { params: Promise<{ id: string }> })
   return (
     <>
       <h1 className="text-2xl font-semibold">{business.name}</h1>
+      <BusinessTabs businessId={business.id} active="settings" />
 
       <EmbedSnippet publicKey={business.publicKey} snippet={snippet} />
 
