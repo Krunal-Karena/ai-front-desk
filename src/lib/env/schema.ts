@@ -19,6 +19,13 @@ export const envSchema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32, { error: "must be at least 32 characters" }),
   // Public origin of the app, e.g. http://localhost:3000 (used for cookies and redirects).
   BETTER_AUTH_URL: z.url(),
+  // Embeddings (task 2.3). Optional so the app (and `next build`, which runs with
+  // NODE_ENV=production) works before you have a key; getEmbeddingProvider() throws a
+  // clear error when something tries to embed without it. Blank counts as unset.
+  OPENAI_API_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -38,6 +38,12 @@ describe("parseEnv", () => {
     );
   });
 
+  it("treats OPENAI_API_KEY as optional, and blank as unset", () => {
+    expect(parseEnv(valid).OPENAI_API_KEY).toBeUndefined();
+    expect(parseEnv({ ...valid, OPENAI_API_KEY: "" }).OPENAI_API_KEY).toBeUndefined();
+    expect(parseEnv({ ...valid, OPENAI_API_KEY: "sk-test" }).OPENAI_API_KEY).toBe("sk-test");
+  });
+
   it("lists every problem at once", () => {
     expect(() => parseEnv({ NODE_ENV: "staging" })).toThrow(/NODE_ENV[\s\S]*DATABASE_URL/);
   });
