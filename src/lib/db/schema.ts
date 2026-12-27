@@ -8,10 +8,13 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
+import { EMBEDDING_DIMENSIONS } from "../embeddings/models";
 import { SOURCE_STATUSES, SOURCE_TYPES } from "../sources/input";
 import { user } from "./auth-schema";
 
@@ -112,3 +115,47 @@ export const sources = pgTable(
 );
 
 export type Source = typeof sources.$inferSelect;
+
+/**
+ * Pieces of a source's text, each with its embedding: what retrieval searches.
+ * A URL source produces chunks for many pages (`source_url`); FAQ/file sources have none.
+ */
+export const chunks = pgTable(
+  "chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Denormalized from the source so every retrieval query can filter by tenant directly.
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    sourceUrl: text("source_url"), // page the chunk came from (citations); null for faq/file
+    chunkIndex: integer("chunk_index").notNull(), // position within its page/document
+    title: text("title").notNull(),
+    headingPath: text("heading_path")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    content: text("content").notNull(),
+    tokenCount: integer("token_count").notNull(),
+    // Fixed length: must equal EMBEDDING_DIMENSIONS (src/lib/embeddings/models.ts).
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    // Which model made the vector. Vectors from different models aren't comparable, so
+    // after a model change retrieval must only use (and ingestion must redo) matching rows.
+    embeddingModel: text("embedding_model").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("chunks_business_id_idx").on(table.businessId),
+    // One row per position per page. NULLS NOT DISTINCT: faq/file chunks (null url) collide too.
+    unique("chunks_source_page_index_unique")
+      .on(table.sourceId, table.sourceUrl, table.chunkIndex)
+      .nullsNotDistinct(),
+    // Approximate nearest-neighbour index for cosine distance (the `<=>` operator).
+    index("chunks_embedding_hnsw_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
+  ],
+);
+
+export type ChunkRow = typeof chunks.$inferSelect;

@@ -43,6 +43,13 @@
       "when": 1798182712897,
       "tag": "0005_create-sources",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798311347089,
+      "tag": "0006_create-chunks",
+      "breakpoints": true
     }
   ]
 }
