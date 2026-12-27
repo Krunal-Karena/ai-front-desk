@@ -26,6 +26,13 @@ export const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value || undefined),
+  // Protects GET /api/ingest/step (task 2.4); Vercel Cron sends it as a bearer token.
+  // Unset → the endpoint refuses every call. Blank counts as unset.
+  CRON_SECRET: z
+    .string()
+    .min(16, { error: "must be at least 16 characters" })
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
 });
 
 export type Env = z.infer<typeof envSchema>;

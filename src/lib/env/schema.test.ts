@@ -44,6 +44,14 @@ describe("parseEnv", () => {
     expect(parseEnv({ ...valid, OPENAI_API_KEY: "sk-test" }).OPENAI_API_KEY).toBe("sk-test");
   });
 
+  it("treats CRON_SECRET as optional, but rejects a short one", () => {
+    expect(parseEnv({ ...valid, CRON_SECRET: "" }).CRON_SECRET).toBeUndefined();
+    expect(parseEnv({ ...valid, CRON_SECRET: "x".repeat(16) }).CRON_SECRET).toBe("x".repeat(16));
+    expect(() => parseEnv({ ...valid, CRON_SECRET: "short" })).toThrow(
+      /CRON_SECRET must be at least 16 characters/,
+    );
+  });
+
   it("lists every problem at once", () => {
     expect(() => parseEnv({ NODE_ENV: "staging" })).toThrow(/NODE_ENV[\s\S]*DATABASE_URL/);
   });
