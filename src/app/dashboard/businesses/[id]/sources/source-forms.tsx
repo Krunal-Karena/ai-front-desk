@@ -14,7 +14,7 @@ export function SourceForms(props: { addUrl: Action; addFaq: Action; uploadFile:
     <div className="grid gap-4">
       <SourceForm
         title="Website"
-        hint="We'll read the pages of this site (crawling arrives in the next phase)."
+        hint="We'll read up to 50 pages of this site and keep them up to date when you re-ingest."
         action={props.addUrl}
         submitLabel="Add website"
       >

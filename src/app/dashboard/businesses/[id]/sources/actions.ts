@@ -2,7 +2,10 @@
 
 import { refresh } from "next/cache";
 import { requireUser } from "@/lib/auth/session";
+import { queueIngestion, queueIngestionForOwner } from "@/lib/db/ingestion";
 import { addSource, deleteSource, type AddSourceResult } from "@/lib/db/sources";
+import { getOwnedBusiness } from "@/lib/db/tenant";
+import { runIngestionStep } from "@/lib/ingestion/job";
 import { MAX_UPLOAD_BYTES, extractFileText } from "@/lib/sources/extract";
 import { faqSourceSchema, sourceUrlSchema } from "@/lib/sources/input";
 
@@ -84,7 +87,26 @@ export async function deleteSourceAction(businessId: string, sourceId: string): 
   refresh();
 }
 
-function finish(result: AddSourceResult, messages: { duplicate?: string } = {}): SourceFormState {
+/** "Ingest" / "Re-ingest" button. Returns the running job if one already exists. */
+export async function startIngestionAction(businessId: string, sourceId: string): Promise<void> {
+  const user = await requireUser();
+  await queueIngestionForOwner(user.id, businessId, sourceId);
+  refresh();
+}
+
+/** One ingestion step for this business's jobs, called in a loop by <IngestionRunner>. */
+export async function ingestStepAction(businessId: string): Promise<void> {
+  const user = await requireUser();
+  const business = await getOwnedBusiness(user.id, businessId);
+  if (!business) return;
+  await runIngestionStep({ businessId: business.id });
+  refresh();
+}
+
+async function finish(
+  result: AddSourceResult,
+  messages: { duplicate?: string } = {},
+): Promise<SourceFormState> {
   if (!result.ok) {
     return {
       error:
@@ -93,6 +115,8 @@ function finish(result: AddSourceResult, messages: { duplicate?: string } = {}):
           : "Business not found.",
     };
   }
+  // New sources start ingesting right away; the page's runner picks the job up.
+  await queueIngestion(result.source.businessId, result.source.id);
   refresh(); // re-render the page so the new source shows in the list
   return { ok: true };
 }
