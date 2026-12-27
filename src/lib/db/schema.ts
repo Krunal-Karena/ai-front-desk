@@ -15,6 +15,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
 import { EMBEDDING_DIMENSIONS } from "../embeddings/models";
+import type { CrawlState } from "../ingestion/crawl";
+import { INGESTION_STATUSES } from "../ingestion/status";
 import { SOURCE_STATUSES, SOURCE_TYPES } from "../sources/input";
 import { user } from "./auth-schema";
 
@@ -159,3 +161,81 @@ export const chunks = pgTable(
 );
 
 export type ChunkRow = typeof chunks.$inferSelect;
+
+/**
+ * One page of a source, as last crawled (a faq/file source has a single page, url null).
+ * Kept between ingestion runs so a re-run can skip pages whose content hasn't changed:
+ * `content_hash` is the latest text's hash, `embedded_hash` the hash whose chunks are
+ * stored. They differ → the page needs (re-)embedding.
+ */
+export const sourcePages = pgTable(
+  "source_pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    url: text("url"),
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    contentHash: text("content_hash").notNull(),
+    embeddedHash: text("embedded_hash"),
+    // The job that last saw this page; pages not seen by a finished crawl were removed.
+    lastJobId: uuid("last_job_id").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    unique("source_pages_source_url_unique").on(table.sourceId, table.url).nullsNotDistinct(),
+    index("source_pages_business_id_idx").on(table.businessId),
+  ],
+);
+
+export type SourcePage = typeof sourcePages.$inferSelect;
+
+export const ingestionStatus = pgEnum("ingestion_status", INGESTION_STATUSES);
+
+/**
+ * A run of "turn this source into chunks". Serverless functions are short-lived, so a job
+ * is advanced by many small steps; everything a step needs to continue lives in this row.
+ */
+export const ingestionJobs = pgTable(
+  "ingestion_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    status: ingestionStatus("status").notNull().default("queued"),
+    // The crawler's queue and seen-list between steps (plain JSON by design, see crawl.ts).
+    crawlState: jsonb("crawl_state").$type<CrawlState>(),
+    pagesFound: integer("pages_found").notNull().default(0),
+    pagesSkipped: integer("pages_skipped").notNull().default(0),
+    pagesEmbedded: integer("pages_embedded").notNull().default(0),
+    pagesUnchanged: integer("pages_unchanged").notNull().default(0),
+    pagesRemoved: integer("pages_removed").notNull().default(0),
+    chunksWritten: integer("chunks_written").notNull().default(0),
+    // Failed steps so far; the job fails for good after MAX_STEP_ATTEMPTS in a row.
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    // Lease: a step that claims the job sets this a little into the future. Others skip the
+    // job until then, so two steps never run it at once; if a step crashes, it expires.
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("ingestion_jobs_business_id_idx").on(table.businessId),
+    // At most one unfinished job per source.
+    uniqueIndex("ingestion_jobs_one_active_per_source")
+      .on(table.sourceId)
+      .where(sql`${table.status} not in ('done', 'failed')`),
+  ],
+);
+
+export type IngestionJob = typeof ingestionJobs.$inferSelect;

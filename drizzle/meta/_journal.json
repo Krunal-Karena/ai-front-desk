@@ -50,6 +50,13 @@
       "when": 1798311347089,
       "tag": "0006_create-chunks",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798373689250,
+      "tag": "0007_create-ingestion-jobs",
+      "breakpoints": true
     }
   ]
 }
