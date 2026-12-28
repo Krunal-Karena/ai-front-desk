@@ -7,17 +7,18 @@ import { EMBEDDING_DIMENSIONS } from "../../src/lib/embeddings/models";
  * vector is scaled to length 1. Texts sharing words get similar vectors, which is enough
  * for tests. `calls` records every batch of texts it was asked to embed.
  */
-export function fakeEmbeddingProvider(options: { failWith?: string } = {}) {
+export function fakeEmbeddingProvider(options: { failWith?: string; model?: string } = {}) {
   const calls: string[][] = [];
+  const model = options.model ?? "fake-embedding";
   const provider: EmbeddingProvider = {
-    model: "fake-embedding",
+    model,
     dimensions: EMBEDDING_DIMENSIONS,
     async embed(texts) {
       calls.push(texts);
       if (options.failWith) throw new Error(options.failWith);
       return {
         vectors: texts.map(fakeVector),
-        usage: { model: "fake-embedding", inputTokens: 0, requests: 1, costUsd: 0, latencyMs: 0 },
+        usage: { model, inputTokens: 0, requests: 1, costUsd: 0, latencyMs: 0 },
       };
     },
   };

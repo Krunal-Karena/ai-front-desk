@@ -193,12 +193,22 @@ export async function getJobSource(job: Pick<IngestionJob, "sourceId" | "busines
 export type PageInput = { url: string | null; title: string; text: string; contentHash: string };
 
 /**
+ * What a page's stored chunks were made from, saved as `embedded_hash`: the embedding model
+ * *and* the content hash. Both matter. New text needs new vectors, and so does a new model,
+ * because vectors from different models can't be compared (retrieval ignores old ones).
+ */
+export function embeddedKey(embeddingModel: string, contentHash: string): string {
+  return `${embeddingModel}:${contentHash}`;
+}
+
+/**
  * Inserts or updates a page and marks it as seen by this job.
- * Returns whether its content is unchanged since its chunks were last stored.
+ * Returns whether its stored chunks are still current: same content, same model.
  */
 export async function upsertPage(
   job: Pick<IngestionJob, "id" | "businessId" | "sourceId">,
   page: PageInput,
+  embeddingModel: string,
 ): Promise<{ unchanged: boolean }> {
   const [row] = await db
     .insert(sourcePages)
@@ -208,12 +218,13 @@ export async function upsertPage(
       set: { title: page.title, text: page.text, contentHash: page.contentHash, lastJobId: job.id },
     })
     .returning({ embeddedHash: sourcePages.embeddedHash });
-  return { unchanged: row?.embeddedHash === page.contentHash };
+  return { unchanged: row?.embeddedHash === embeddedKey(embeddingModel, page.contentHash) };
 }
 
-/** Pages whose current content has no stored chunks yet (new or changed). */
+/** Pages with no chunks for their current content and model (new, changed, or model switched). */
 export async function pagesNeedingEmbedding(
   job: Pick<IngestionJob, "businessId" | "sourceId">,
+  embeddingModel: string,
   limit: number,
 ): Promise<SourcePage[]> {
   return db
@@ -223,15 +234,23 @@ export async function pagesNeedingEmbedding(
       and(
         eq(sourcePages.businessId, job.businessId),
         eq(sourcePages.sourceId, job.sourceId),
-        sql`${sourcePages.embeddedHash} is distinct from ${sourcePages.contentHash}`,
+        // Same formula as embeddedKey(), in SQL.
+        sql`${sourcePages.embeddedHash} is distinct from (${embeddingModel}::text || ':' || ${sourcePages.contentHash})`,
       ),
     )
     .orderBy(asc(sourcePages.url))
     .limit(limit);
 }
 
-export async function markPageEmbedded(pageId: string, contentHash: string): Promise<void> {
-  await db.update(sourcePages).set({ embeddedHash: contentHash }).where(eq(sourcePages.id, pageId));
+export async function markPageEmbedded(
+  pageId: string,
+  embeddingModel: string,
+  contentHash: string,
+): Promise<void> {
+  await db
+    .update(sourcePages)
+    .set({ embeddedHash: embeddedKey(embeddingModel, contentHash) })
+    .where(eq(sourcePages.id, pageId));
 }
 
 /**

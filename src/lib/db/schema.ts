@@ -165,8 +165,9 @@ export type ChunkRow = typeof chunks.$inferSelect;
 /**
  * One page of a source, as last crawled (a faq/file source has a single page, url null).
  * Kept between ingestion runs so a re-run can skip pages whose content hasn't changed:
- * `content_hash` is the latest text's hash, `embedded_hash` the hash whose chunks are
- * stored. They differ → the page needs (re-)embedding.
+ * `content_hash` is the latest text's hash; `embedded_hash` records what the stored chunks
+ * were made from, as "<embedding model>:<content hash>" (embeddedKey() in ingestion.ts).
+ * If that isn't "<current model>:<content_hash>", the page needs (re-)embedding.
  */
 export const sourcePages = pgTable(
   "source_pages",

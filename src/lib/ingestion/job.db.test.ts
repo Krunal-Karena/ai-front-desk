@@ -176,6 +176,36 @@ describe("ingestion jobs", () => {
     });
   });
 
+  it("re-embeds unchanged pages when the embedding model changed", async () => {
+    const site = makeSite(5);
+    await queueIngestion(ctx.alice.id, ctx.source.id);
+    await drain(deps(site).deps);
+
+    // Same content, new model: the old vectors can't be compared with new questions.
+    const second = deps(site, fakeEmbeddingProvider({ model: "fake-embedding-v2" }));
+    await queueIngestion(ctx.alice.id, ctx.source.id);
+    await drain(second.deps);
+
+    expect(second.embedCalls.length).toBeGreaterThan(0);
+    expect(await latestJob(ctx.source.id)).toMatchObject({
+      status: "done",
+      pagesFound: 5,
+      pagesUnchanged: 0,
+      pagesEmbedded: 5,
+    });
+    const models = await db
+      .selectDistinct({ model: chunks.embeddingModel })
+      .from(chunks)
+      .where(eq(chunks.businessId, ctx.alice.id));
+    expect(models).toEqual([{ model: "fake-embedding-v2" }]);
+
+    // And a third run with that model is back to "nothing to do".
+    const third = deps(site, fakeEmbeddingProvider({ model: "fake-embedding-v2" }));
+    await queueIngestion(ctx.alice.id, ctx.source.id);
+    await drain(third.deps);
+    expect(third.embedCalls).toHaveLength(0);
+  });
+
   it("re-embeds only changed pages and drops pages that disappeared", async () => {
     const site = makeSite(30);
     await queueIngestion(ctx.alice.id, ctx.source.id);

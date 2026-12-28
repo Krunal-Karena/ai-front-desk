@@ -33,7 +33,10 @@ import { safeFetch } from "./safe-fetch";
 
 export type IngestionDeps = {
   crawl: CrawlDeps;
-  /** Called only when a step embeds, so a missing API key fails that step, not the crawl. */
+  /**
+   * The crawl reads only `.model` (to tell whether stored chunks are current); only the
+   * embed step calls `.embed()`. So a missing API key fails the embed step, not the crawl.
+   */
   embedder: () => EmbeddingProvider;
   now: () => number;
 };
@@ -142,12 +145,11 @@ async function startJob(job: IngestionJob, deps: IngestionDeps): Promise<Outcome
   }
 
   const text = source.content ?? "";
-  const { unchanged } = await upsertPage(job, {
-    url: null,
-    title: source.title,
-    text,
-    contentHash: contentHash(source.title, text),
-  });
+  const { unchanged } = await upsertPage(
+    job,
+    { url: null, title: source.title, text, contentHash: contentHash(source.title, text) },
+    deps.embedder().model,
+  );
   return { status: "embedding", progress: { pagesFound: 1, pagesUnchanged: unchanged ? 1 : 0 } };
 }
 
@@ -173,12 +175,16 @@ async function crawlStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcom
       continue;
     }
     const { page } = step;
-    const { unchanged } = await upsertPage(job, {
-      url: page.url,
-      title: page.title,
-      text: page.text,
-      contentHash: contentHash(page.title, page.text),
-    });
+    const { unchanged } = await upsertPage(
+      job,
+      {
+        url: page.url,
+        title: page.title,
+        text: page.text,
+        contentHash: contentHash(page.title, page.text),
+      },
+      deps.embedder().model,
+    );
     progress.pagesFound++;
     if (unchanged) progress.pagesUnchanged++;
   }
@@ -200,10 +206,10 @@ async function crawlStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcom
 
 /** Chunks + embeds a few new or changed pages. None left → done. */
 async function embedStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcome> {
-  const pages = await pagesNeedingEmbedding(job, STEP_LIMITS.embedPagesPerStep);
+  const embedder = deps.embedder();
+  const pages = await pagesNeedingEmbedding(job, embedder.model, STEP_LIMITS.embedPagesPerStep);
   if (pages.length === 0) return { status: "done", progress: {} };
 
-  const embedder = deps.embedder();
   const pageChunks = pages.map((page) =>
     chunkDocument({ sourceUrl: page.url, title: page.title, text: page.text }),
   );
@@ -227,7 +233,7 @@ async function embedStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcom
     });
     if (!saved.ok) throw new PermanentJobError("The source no longer exists.");
     // Only now: if we crashed before this line, the page is simply embedded again.
-    await markPageEmbedded(page.id, page.contentHash);
+    await markPageEmbedded(page.id, embedder.model, page.contentHash);
     chunksWritten += embedded.length;
   }
 
