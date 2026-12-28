@@ -5,3 +5,5 @@ public/
 CLAUDE.md
 PLAN.md
 AGENTS.md
+# Crawler input: served byte-for-byte, keep as written.
+fixtures/demo-site/

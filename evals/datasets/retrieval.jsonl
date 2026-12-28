@@ -1,0 +1,22 @@
+{"id":"cleaning-price","question":"How much is a cleaning if I don't have insurance?","expected":["/pricing"]}
+{"id":"delta-dental","question":"Are you in network with Delta Dental?","expected":["/insurance"]}
+{"id":"saturday","question":"Can I come in on a Saturday?","expected":["/hours-location","/"],"note":"Home page mentions Saturday mornings too."}
+{"id":"parking","question":"Is there somewhere to park?","expected":["/hours-location"]}
+{"id":"first-visit-bring","question":"What do I need to bring to my first appointment?","expected":["/new-patients"]}
+{"id":"cracked-tooth","question":"I cracked a tooth eating, can someone see me today?","expected":["/services/emergency"]}
+{"id":"kid-first-visit","question":"At what age should my daughter have her first dental visit?","expected":["/services/kids"]}
+{"id":"whitening-duration","question":"How long will whitening results last?","expected":["/services/whitening"]}
+{"id":"payment-plan","question":"Can I pay for treatment in monthly installments?","expected":["/pricing"]}
+{"id":"spanish","question":"Does anyone there speak Spanish?","expected":["/team"]}
+{"id":"no-metal-braces","question":"Is there a way to straighten my teeth without wearing metal braces?","expected":["/services/clear-aligners"],"note":"Paraphrase: the page says clear aligners / Invisalign."}
+{"id":"implant-timeline","question":"How long does it take to get an implant from start to finish?","expected":["/services/implants"]}
+{"id":"cancel","question":"What happens if I need to cancel my appointment?","expected":["/new-patients"]}
+{"id":"anxious","question":"I get really anxious at the dentist, is there anything to help me relax?","expected":["/faq","/about"]}
+{"id":"book-online","question":"Can I schedule an appointment through the website?","expected":["/faq","/contact"]}
+{"id":"medicaid","question":"Do you accept Medicaid?","expected":["/insurance"]}
+{"id":"cleaning-frequency","question":"How often should I be getting my teeth cleaned?","expected":["/services/cleanings"]}
+{"id":"wheelchair","question":"Is your office accessible for wheelchair users?","expected":["/faq","/hours-location"]}
+{"id":"lasik","question":"Do you do LASIK eye surgery?","expected":[]}
+{"id":"pizza","question":"What's a good pizza place near you?","expected":[]}
+{"id":"dog-teeth","question":"Can you clean my dog's teeth?","expected":[],"note":"Hard negative: close in wording to teeth cleaning."}
+{"id":"antibiotics","question":"Can you prescribe antibiotics for my sinus infection?","expected":[]}
