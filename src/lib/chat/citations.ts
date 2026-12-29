@@ -42,3 +42,23 @@ export function stripCitationMarkers(text: string): string {
     .replace(/[ \t]+$/gm, "")
     .trim();
 }
+
+export type TextSegment = { type: "text"; text: string } | { type: "cite"; numbers: number[] };
+
+/**
+ * Splits an answer into plain text and citation markers, so the UI can render "[1][2]" as
+ * links. Works on partial text too: a marker still being streamed ("[1") stays plain text
+ * until its "]" arrives.
+ */
+export function splitCitations(text: string): TextSegment[] {
+  const segments: TextSegment[] = [];
+  let last = 0;
+  for (const match of text.matchAll(MARKER)) {
+    if (match.index > last) segments.push({ type: "text", text: text.slice(last, match.index) });
+    const numbers = match[1]!.split(",").map((part) => Number(part.trim()));
+    segments.push({ type: "cite", numbers });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) segments.push({ type: "text", text: text.slice(last) });
+  return segments;
+}

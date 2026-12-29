@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citedNumbers, extractCitations, stripCitationMarkers } from "./citations";
+import { citedNumbers, extractCitations, splitCitations, stripCitationMarkers } from "./citations";
 import type { Citation } from "./types";
 
 const SOURCES: Citation[] = [
@@ -46,5 +46,23 @@ describe("stripCitationMarkers", () => {
 
   it("keeps line breaks", () => {
     expect(stripCitationMarkers("- Cleaning [1]\n- Whitening [2]")).toBe("- Cleaning\n- Whitening");
+  });
+});
+
+describe("splitCitations", () => {
+  it("separates text from markers", () => {
+    expect(splitCitations("Cleaning is $120 [1]. Open 8-5 [1, 2].")).toEqual([
+      { type: "text", text: "Cleaning is $120 " },
+      { type: "cite", numbers: [1] },
+      { type: "text", text: ". Open 8-5 " },
+      { type: "cite", numbers: [1, 2] },
+      { type: "text", text: "." },
+    ]);
+  });
+
+  it("leaves a half-streamed marker as text", () => {
+    expect(splitCitations("Cleaning is $120 [1")).toEqual([
+      { type: "text", text: "Cleaning is $120 [1" },
+    ]);
   });
 });
