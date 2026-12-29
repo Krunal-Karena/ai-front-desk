@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_LLM_EFFORT, DEFAULT_LLM_MODEL, LLM_EFFORTS } from "../llm/config";
 
 /**
  * Every environment variable the server needs, with its rules.
@@ -26,6 +27,23 @@ export const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value || undefined),
+  // Chat model (task 3.1). Optional like OPENAI_API_KEY: the app starts without it, and a
+  // chat call fails with a clear error. Blank counts as unset.
+  ANTHROPIC_API_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined),
+  // Which model answers chats, and how hard it thinks. In env so the evals can compare.
+  LLM_MODEL: z
+    .string()
+    .optional()
+    .transform((value) => value || DEFAULT_LLM_MODEL),
+  LLM_EFFORT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .enum(LLM_EFFORTS, { error: `must be one of ${LLM_EFFORTS.join(", ")}` })
+      .default(DEFAULT_LLM_EFFORT),
+  ),
   // Protects GET /api/ingest/step (task 2.4); Vercel Cron sends it as a bearer token.
   // Unset → the endpoint refuses every call. Blank counts as unset.
   CRON_SECRET: z

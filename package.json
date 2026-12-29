@@ -19,10 +19,12 @@
     "db:studio": "drizzle-kit studio",
     "seed:demo": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/seed-demo.ts",
     "eval:retrieval": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/retrieval.ts",
+    "llm:smoke": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/llm-smoke.ts",
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@mozilla/readability": "^0.6.0",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",
