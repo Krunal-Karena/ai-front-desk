@@ -4,6 +4,7 @@ const TABS = [
   { key: "settings", label: "Settings", path: "" },
   { key: "sources", label: "Knowledge sources", path: "/sources" },
   { key: "inspect", label: "Inspect index", path: "/inspect" },
+  { key: "playground", label: "Playground", path: "/playground" },
 ] as const;
 
 export function BusinessTabs(props: { businessId: string; active: (typeof TABS)[number]["key"] }) {
