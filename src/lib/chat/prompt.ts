@@ -28,6 +28,8 @@ export type PromptBusiness = Pick<
 
 /** One numbered source in the prompt: a page (or FAQ/file) with its retrieved excerpts. */
 export type ChatSource = Citation & {
+  /** Which page this is (see sourceKey). */
+  key: string;
   excerpts: { headingPath: string[]; content: string }[];
 };
 
@@ -36,6 +38,11 @@ type SourceChunk = Pick<
   "sourceId" | "sourceUrl" | "title" | "headingPath" | "content"
 >;
 
+/** One key per page: a URL source has many pages; FAQ/file sources have one, with no URL. */
+export function sourceKey(chunk: Pick<SourceChunk, "sourceId" | "sourceUrl">): string {
+  return chunk.sourceUrl ?? `source:${chunk.sourceId}`;
+}
+
 /**
  * Groups retrieved chunks by page and numbers the pages 1..n, best match first.
  * Two excerpts of one page become one source, so a citation means one link.
@@ -43,11 +50,10 @@ type SourceChunk = Pick<
 export function groupSources(chunks: readonly SourceChunk[]): ChatSource[] {
   const byKey = new Map<string, ChatSource>();
   for (const chunk of chunks) {
-    // A URL source has many pages; FAQ/file sources have one "page" with no URL.
-    const key = chunk.sourceUrl ?? `source:${chunk.sourceId}`;
+    const key = sourceKey(chunk);
     let source = byKey.get(key);
     if (!source) {
-      source = { n: byKey.size + 1, title: chunk.title, url: chunk.sourceUrl, excerpts: [] };
+      source = { n: byKey.size + 1, key, title: chunk.title, url: chunk.sourceUrl, excerpts: [] };
       byKey.set(key, source);
     }
     source.excerpts.push({ headingPath: chunk.headingPath, content: chunk.content });

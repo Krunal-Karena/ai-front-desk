@@ -3,11 +3,11 @@ import { addMessage, listRecentMessages } from "@/lib/db/conversations";
 import type { Business } from "@/lib/db/schema";
 import { getLLMProvider, LLMError, type LLMProvider, type LLMResult } from "@/lib/llm";
 import { withUsageLogging } from "@/lib/llm/logging";
-import { retrieve } from "@/lib/rag/retrieve";
+import { retrieve, type RetrieveResult, type RetrievedChunk } from "@/lib/rag/retrieve";
 import { extractCitations } from "./citations";
 import { CHAT } from "./config";
-import { buildChatRequest, groupSources, toCitation } from "./prompt";
-import type { ChatEvent } from "./types";
+import { buildChatRequest, groupSources, sourceKey, toCitation, type ChatSource } from "./prompt";
+import type { ChatEvent, DebugChunk, DebugRetrieval, DebugUsage } from "./types";
 
 /**
  * One chat turn, end to end (RAG):
@@ -28,6 +28,11 @@ export type ChatTurnInput = {
   message: string;
   /** Aborted when the visitor disconnects: stops the model call so we stop paying for it. */
   signal?: AbortSignal;
+  /**
+   * Adds debug_retrieval / debug_usage events (scores, excerpts, tokens, cost). Only for the
+   * business's owner (the route checks): visitors never see scores or costs.
+   */
+  debug?: boolean;
   now?: Date;
 };
 
@@ -56,10 +61,12 @@ export async function* runChatTurn(
 
     // Retrieval uses only the latest message. A follow-up like "and on Saturdays?" retrieves
     // poorly; rewriting it into a standalone question is a later improvement.
-    const { chunks } = await deps.retrieve({ businessId: business.id, query: message });
-    const sources = groupSources(chunks);
+    const retrieval = await deps.retrieve({ businessId: business.id, query: message });
+    const sources = groupSources(retrieval.chunks);
     const citable = sources.map(toCitation);
     yield { type: "sources", sources: citable };
+    if (input.debug)
+      yield { type: "debug_retrieval", retrieval: debugRetrieval(retrieval, sources) };
 
     const request = buildChatRequest({
       business,
@@ -78,6 +85,7 @@ export async function* runChatTurn(
       // No tools yet (Phase 4), so there are no tool_call events to handle.
     }
     if (!result) throw new Error("The model stream ended without a result");
+    if (input.debug) yield { type: "debug_usage", usage: debugUsage(result) };
 
     let text = result.text;
     if (result.stopReason === "refusal") {
@@ -102,6 +110,39 @@ export async function* runChatTurn(
     console.error("Chat turn failed", { businessId: business.id, conversationId }, error);
     yield { type: "error", ...visitorError(error) };
   }
+}
+
+function debugRetrieval(retrieval: RetrieveResult, sources: ChatSource[]): DebugRetrieval {
+  const numbers = new Map(sources.map((source) => [source.key, source.n]));
+  const toDebug = (chunk: RetrievedChunk, sent: boolean): DebugChunk => ({
+    n: sent ? (numbers.get(sourceKey(chunk)) ?? null) : null,
+    title: chunk.title,
+    url: chunk.sourceUrl,
+    headingPath: chunk.headingPath,
+    content: chunk.content,
+    score: chunk.score,
+  });
+  return {
+    minScore: retrieval.minScore,
+    chunks: [
+      ...retrieval.chunks.map((chunk) => toDebug(chunk, true)),
+      ...retrieval.belowThreshold.map((chunk) => toDebug(chunk, false)),
+    ],
+    embeddingTokens: retrieval.usage.inputTokens,
+    embeddingCostUsd: retrieval.usage.costUsd,
+    embeddingMs: Math.round(retrieval.usage.latencyMs),
+  };
+}
+
+function debugUsage(result: LLMResult): DebugUsage {
+  return {
+    requestedModel: result.requestedModel,
+    model: result.model,
+    stopReason: result.stopReason,
+    ...result.usage,
+    ttftMs: result.timing.ttftMs,
+    totalMs: result.timing.totalMs,
+  };
 }
 
 /** What the visitor sees: no internals (keys, stack traces), only whether to retry. */

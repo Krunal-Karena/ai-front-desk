@@ -19,6 +19,16 @@ vi.mock("@/lib/embeddings", async (importOriginal) => ({
   getEmbeddingProvider: () => fakeEmbeddingProvider().provider,
 }));
 
+// The signed-in user the route sees (null = a widget visitor without a session).
+const session = vi.hoisted(() => ({ userId: null as string | null }));
+vi.mock("@/lib/auth/auth", () => ({
+  auth: {
+    api: {
+      getSession: async () => (session.userId ? { user: { id: session.userId } } : null),
+    },
+  },
+}));
+
 const SETTINGS = {
   type: "clinic" as const,
   timezone: "America/Chicago",
@@ -54,6 +64,7 @@ async function readEvents(response: Response) {
 describe("POST /api/chat", () => {
   let business: Business;
   beforeEach(async () => {
+    session.userId = null;
     await db.execute(sql`truncate table businesses, "user" cascade`);
     await db.insert(user).values({ id: "alice", name: "alice", email: "alice@example.com" });
     business = await createBusiness("alice", { ...SETTINGS, name: "Maple Street Dental" });
@@ -107,5 +118,40 @@ describe("POST /api/chat", () => {
       message: "Show me Bob's chat",
     });
     expect(response.status).toBe(404);
+  });
+
+  describe("debug details", () => {
+    it("are refused without a session (a widget visitor)", async () => {
+      const response = await chat({ publicKey: business.publicKey, message: "hi", debug: true });
+      expect(response.status).toBe(403);
+    });
+
+    it("are refused to a signed-in user who doesn't own the business", async () => {
+      await db.insert(user).values({ id: "bob", name: "bob", email: "bob@example.com" });
+      session.userId = "bob";
+      const response = await chat({ publicKey: business.publicKey, message: "hi", debug: true });
+      expect(response.status).toBe(403);
+    });
+
+    it("stream to the owner", async () => {
+      session.userId = "alice";
+      const events = await readEvents(
+        await chat({ publicKey: business.publicKey, message: "hi", debug: true }),
+      );
+      expect(events.map(([name]) => name)).toEqual([
+        "start",
+        "sources",
+        "debug_retrieval",
+        "delta",
+        "debug_usage",
+        "done",
+      ]);
+    });
+
+    it("are left out unless asked for, even for the owner", async () => {
+      session.userId = "alice";
+      const events = await readEvents(await chat({ publicKey: business.publicKey, message: "hi" }));
+      expect(events.map(([name]) => name)).not.toContain("debug_usage");
+    });
   });
 });

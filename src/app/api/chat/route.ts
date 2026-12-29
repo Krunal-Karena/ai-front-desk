@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { auth } from "@/lib/auth/auth";
 import { CHAT } from "@/lib/chat/config";
 import { SSE_HEADERS, toSSEStream } from "@/lib/chat/sse";
 import { runChatTurn } from "@/lib/chat/turn";
 import { getBusinessByPublicKey, getConversation, startConversation } from "@/lib/db/conversations";
+import { getOwnedBusiness } from "@/lib/db/tenant";
 
 /**
  * POST /api/chat: one visitor message in, the receptionist's answer streamed back as
@@ -22,7 +24,19 @@ const chatRequestSchema = z.object({
   publicKey: z.string().max(100),
   conversationId: z.uuid().optional(),
   message: z.string().trim().min(1).max(CHAT.maxMessageChars),
+  /** Ask for retrieval scores and token/cost details: the owner's playground only. */
+  debug: z.boolean().optional(),
 });
+
+/**
+ * Debug data (scores, excerpts, costs) is only for the business's owner. The session cookie
+ * comes along because the playground is on our own site; a widget visitor has none.
+ */
+async function isOwner(request: Request, businessId: string): Promise<boolean> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) return false;
+  return (await getOwnedBusiness(session.user.id, businessId)) !== null;
+}
 
 export async function POST(request: Request) {
   const body = chatRequestSchema.safeParse(await request.json().catch(() => null));
@@ -32,11 +46,14 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const { publicKey, conversationId, message } = body.data;
+  const { publicKey, conversationId, message, debug } = body.data;
 
   // The business comes from its public key, never from an id in the body.
   const business = await getBusinessByPublicKey(publicKey);
   if (!business) return Response.json({ error: "unknown_key" }, { status: 404 });
+  if (debug && !(await isOwner(request, business.id))) {
+    return Response.json({ error: "debug_requires_owner" }, { status: 403 });
+  }
 
   const conversation = conversationId
     ? await getConversation(business.id, conversationId)
@@ -48,6 +65,7 @@ export async function POST(request: Request) {
     conversationId: conversation.id,
     message,
     signal: request.signal,
+    debug,
   });
   return new Response(toSSEStream(events), { headers: SSE_HEADERS });
 }

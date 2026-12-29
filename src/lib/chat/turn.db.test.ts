@@ -64,11 +64,12 @@ async function run(
   message: string,
   llm = fakeLLMProvider(),
   signal?: AbortSignal,
+  debug = false,
 ) {
   const embedder = fakeEmbeddingProvider();
   const events: ChatEvent[] = [];
   for await (const event of runChatTurn(
-    { business, conversationId, message, signal, now: new Date("2026-12-29T21:00:00Z") },
+    { business, conversationId, message, signal, debug, now: new Date("2026-12-29T21:00:00Z") },
     {
       llm: () => llm.provider,
       // The fake embeddings score differently from a real model, so use a looser threshold.
@@ -132,6 +133,44 @@ describe("runChatTurn", () => {
       citations: rows[1]!.citations,
       stopReason: "end_turn",
     });
+  });
+
+  it("adds retrieval and usage details in debug mode", async () => {
+    const conversation = await startConversation(business.id);
+    const { events } = await run(
+      business,
+      conversation.id,
+      "How much does teeth cleaning cost?",
+      fakeLLMProvider({ pieces: ["$120 [1]."] }),
+      undefined,
+      true,
+    );
+    expect(events.map((e) => e.type)).toEqual([
+      "start",
+      "sources",
+      "debug_retrieval",
+      "delta",
+      "debug_usage",
+      "done",
+    ]);
+    const retrieval = events.find((e) => e.type === "debug_retrieval");
+    if (retrieval?.type !== "debug_retrieval") throw new Error("no debug_retrieval");
+    expect(retrieval.retrieval.minScore).toBe(0.2);
+    // Sent chunks carry their source number; chunks below the threshold come last, unnumbered.
+    expect(retrieval.retrieval.chunks[0]).toMatchObject({ n: 1, url: `${SITE}/prices` });
+    const unsent = retrieval.retrieval.chunks.filter((c) => c.n === null);
+    expect(unsent.every((c) => c.score < 0.2)).toBe(true);
+
+    const usage = events.find((e) => e.type === "debug_usage");
+    expect(usage).toMatchObject({
+      usage: { model: "fake-model", inputTokens: 100, outputTokens: 20, costUsd: 0.001, ttftMs: 5 },
+    });
+  });
+
+  it("sends no debug details unless asked", async () => {
+    const conversation = await startConversation(business.id);
+    const { events } = await run(business, conversation.id, "Hi!");
+    expect(events.some((e) => e.type.startsWith("debug"))).toBe(false);
   });
 
   it("logs the model call against the conversation", async () => {

@@ -39,6 +39,8 @@ export type RetrieveResult = {
   chunks: RetrievedChunk[];
   /** The top-k results that scored below minScore, nearest first (for debugging). */
   belowThreshold: RetrievedChunk[];
+  /** The threshold that was applied. */
+  minScore: number;
   /** Cost and latency of embedding the question. */
   usage: EmbeddingUsage;
 };
@@ -79,5 +81,5 @@ export async function retrieve(
     score: distanceToScore(distance),
   }));
   const { kept, dropped } = applyMinScore(scored, minScore);
-  return { chunks: kept, belowThreshold: dropped, usage };
+  return { chunks: kept, belowThreshold: dropped, minScore, usage };
 }
