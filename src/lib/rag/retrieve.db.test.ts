@@ -1,9 +1,9 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_OPENING_HOURS } from "@/lib/business/settings";
 import { indexStats, savePageChunks, type EmbeddedChunk } from "@/lib/db/chunks";
 import { db } from "@/lib/db/client";
-import { user } from "@/lib/db/schema";
+import { llmCalls, user } from "@/lib/db/schema";
 import { addSource } from "@/lib/db/sources";
 import { createBusiness } from "@/lib/db/tenant";
 import { fakeEmbeddingProvider, fakeVector } from "../../../test/fixtures/fake-embeddings";
@@ -95,6 +95,15 @@ describe("retrieve", () => {
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
     expect(scores[0]).toBeGreaterThan(0.3);
     expect(scores[0]).toBeLessThanOrEqual(1);
+  });
+
+  it("logs the question's embedding call against the business", async () => {
+    const { provider } = fakeEmbeddingProvider();
+    await retrieve({ businessId: ctx.alice.id, query: "hours" }, { embedder: () => provider });
+
+    const rows = await db.select().from(llmCalls).where(eq(llmCalls.businessId, ctx.alice.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "embedding", model: "fake-embedding", error: null });
   });
 
   it("returns at most k chunks", async () => {

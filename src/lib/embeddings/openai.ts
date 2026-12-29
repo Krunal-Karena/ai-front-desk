@@ -79,7 +79,7 @@ export function createOpenAIEmbeddingProvider(options: OpenAIEmbeddingOptions): 
     };
   }
 
-  return { model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS, embed };
+  return { name: "openai", model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS, embed };
 }
 
 /**

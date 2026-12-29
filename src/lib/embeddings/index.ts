@@ -22,6 +22,7 @@ export function getEmbeddingProvider(): EmbeddingProvider {
 }
 
 const missingKeyProvider: EmbeddingProvider = {
+  name: "openai",
   model: EMBEDDING_MODEL,
   dimensions: EMBEDDING_DIMENSIONS,
   embed: () =>

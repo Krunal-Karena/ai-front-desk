@@ -11,6 +11,7 @@ export function fakeEmbeddingProvider(options: { failWith?: string; model?: stri
   const calls: string[][] = [];
   const model = options.model ?? "fake-embedding";
   const provider: EmbeddingProvider = {
+    name: "fake",
     model,
     dimensions: EMBEDDING_DIMENSIONS,
     async embed(texts) {

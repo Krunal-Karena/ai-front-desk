@@ -8,6 +8,8 @@
  * swapped (or faked in tests) without touching ingestion or retrieval.
  */
 export interface EmbeddingProvider {
+  /** The vendor ("openai", ...), logged with every call. */
+  readonly name: string;
   /** Stored on every chunk: vectors from different models can't be compared. */
   readonly model: string;
   /** Length of every vector this provider returns. Must match the database column. */

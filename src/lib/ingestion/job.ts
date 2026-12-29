@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/ingestion";
 import type { IngestionJob } from "@/lib/db/schema";
 import { getEmbeddingProvider, type EmbeddingProvider } from "@/lib/embeddings";
+import { withEmbeddingLogging } from "@/lib/embeddings/logging";
 import { chunkDocument, embeddingInput } from "./chunk";
 import { CRAWL_LIMITS, crawlNext, hasMore, startCrawl, type CrawlDeps } from "./crawl";
 import { safeFetch } from "./safe-fetch";
@@ -206,7 +207,8 @@ async function crawlStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcom
 
 /** Chunks + embeds a few new or changed pages. None left → done. */
 async function embedStep(job: IngestionJob, deps: IngestionDeps): Promise<Outcome> {
-  const embedder = deps.embedder();
+  // Logged: each step's embeddings call shows up in llm_calls with its tokens and cost.
+  const embedder = withEmbeddingLogging(deps.embedder(), { businessId: job.businessId });
   const pages = await pagesNeedingEmbedding(job, embedder.model, STEP_LIMITS.embedPagesPerStep);
   if (pages.length === 0) return { status: "done", progress: {} };
 

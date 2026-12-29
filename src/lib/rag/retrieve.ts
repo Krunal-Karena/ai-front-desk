@@ -5,6 +5,7 @@ import {
   type EmbeddingProvider,
   type EmbeddingUsage,
 } from "@/lib/embeddings";
+import { withEmbeddingLogging } from "@/lib/embeddings/logging";
 import { RETRIEVAL } from "./config";
 import { applyMinScore, distanceToScore } from "./threshold";
 
@@ -61,7 +62,7 @@ export async function retrieve(
   }
   const minScore = input.minScore ?? RETRIEVAL.minScore;
 
-  const embedder = deps.embedder();
+  const embedder = withEmbeddingLogging(deps.embedder(), { businessId: input.businessId });
   const { vectors, usage } = await embedder.embed([query]);
   const vector = vectors[0];
   if (!vector) throw new Error("Embedding provider returned no vector for the query");

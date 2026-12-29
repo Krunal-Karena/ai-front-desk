@@ -4,6 +4,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -17,6 +18,7 @@ import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../bus
 import { EMBEDDING_DIMENSIONS } from "../embeddings/models";
 import type { CrawlState } from "../ingestion/crawl";
 import { INGESTION_STATUSES } from "../ingestion/status";
+import { LLM_CALL_KINDS } from "../llm/call-kinds";
 import { SOURCE_STATUSES, SOURCE_TYPES } from "../sources/input";
 import { user } from "./auth-schema";
 
@@ -240,3 +242,50 @@ export const ingestionJobs = pgTable(
 );
 
 export type IngestionJob = typeof ingestionJobs.$inferSelect;
+
+export const llmCallKind = pgEnum("llm_call_kind", LLM_CALL_KINDS);
+
+/**
+ * One row per paid model call (chat or embedding): what it cost and how long it took.
+ * Written by the logging wrappers in src/lib/llm/logging.ts and
+ * src/lib/embeddings/logging.ts, never by the adapters themselves. Feeds the metrics
+ * dashboard (task 7.1) and the evals' cost and latency columns.
+ */
+export const llmCalls = pgTable(
+  "llm_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    // The chat this call belongs to; null for ingestion and dashboard tools. The foreign
+    // key arrives with the conversations table (task 3.2).
+    conversationId: uuid("conversation_id"),
+    kind: llmCallKind("kind").notNull(),
+    provider: text("provider").notNull(),
+    // What we asked for, and what answered (they differ after a refusal fallback).
+    model: text("model").notNull(),
+    servedModel: text("served_model"),
+    stopReason: text("stop_reason"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    // Exact decimal, not float: costs are summed over thousands of rows. Null = no price.
+    costUsd: numeric("cost_usd", { precision: 12, scale: 8, mode: "number" }),
+    // Time to first visible token (chat only) and total time, in milliseconds.
+    ttftMs: integer("ttft_ms"),
+    latencyMs: integer("latency_ms").notNull(),
+    // Set when the call failed (or was cancelled); tokens may then be 0.
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Metrics read "this business's calls over a time range".
+    index("llm_calls_business_id_created_at_idx").on(table.businessId, table.createdAt),
+    index("llm_calls_conversation_id_idx").on(table.conversationId),
+  ],
+);
+
+export type LLMCallRow = typeof llmCalls.$inferSelect;
+export type NewLLMCall = typeof llmCalls.$inferInsert;
