@@ -15,6 +15,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
+import { MESSAGE_ROLES, type Citation } from "../chat/types";
 import { EMBEDDING_DIMENSIONS } from "../embeddings/models";
 import type { CrawlState } from "../ingestion/crawl";
 import { INGESTION_STATUSES } from "../ingestion/status";
@@ -243,6 +244,59 @@ export const ingestionJobs = pgTable(
 
 export type IngestionJob = typeof ingestionJobs.$inferSelect;
 
+/**
+ * One chat between a website visitor and a business's receptionist. Visitors are anonymous:
+ * the random id is what the widget keeps to continue the chat, so it's never listed or
+ * exposed to anyone else. Handoff state arrives with task 4.3.
+ */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    ...timestamps, // updated_at = last activity
+  },
+  (table) => [index("conversations_business_id_idx").on(table.businessId, table.updatedAt)],
+);
+
+export type Conversation = typeof conversations.$inferSelect;
+
+export const messageRole = pgEnum("message_role", MESSAGE_ROLES);
+
+/**
+ * The visible transcript: what the visitor typed and what the receptionist answered.
+ * Retrieved sources aren't stored here (they're rebuilt per turn); only the citations the
+ * answer actually used, so the UI can link them later.
+ */
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Denormalized from the conversation so every read can filter by tenant directly.
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    role: messageRole("role").notNull(),
+    content: text("content").notNull(),
+    citations: jsonb("citations")
+      .$type<Citation[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Assistant messages only: why the model stopped and which model answered.
+    stopReason: text("stop_reason"),
+    model: text("model"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("messages_conversation_id_idx").on(table.conversationId, table.createdAt)],
+);
+
+export type MessageRow = typeof messages.$inferSelect;
+
 export const llmCallKind = pgEnum("llm_call_kind", LLM_CALL_KINDS);
 
 /**
@@ -258,9 +312,11 @@ export const llmCalls = pgTable(
     businessId: uuid("business_id")
       .notNull()
       .references(() => businesses.id, { onDelete: "cascade" }),
-    // The chat this call belongs to; null for ingestion and dashboard tools. The foreign
-    // key arrives with the conversations table (task 3.2).
-    conversationId: uuid("conversation_id"),
+    // The chat this call belongs to; null for ingestion and dashboard tools. Deleting a
+    // conversation keeps its cost rows (set null): spending history must still add up.
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
     kind: llmCallKind("kind").notNull(),
     provider: text("provider").notNull(),
     // What we asked for, and what answered (they differ after a refusal fallback).
