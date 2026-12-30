@@ -336,7 +336,7 @@ function DebugPanel({
                       {call.isError ? "error" : "ok"} · {formatMs(call.ms)}
                     </span>
                   </p>
-                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                  <pre className="mt-1 break-all whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                     in: {JSON.stringify(call.input)}
                     {"\n"}out: {JSON.stringify(call.output)}
                   </pre>
