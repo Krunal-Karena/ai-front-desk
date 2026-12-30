@@ -12,7 +12,7 @@ import {
   type AssistantEntry,
   type ChatState,
 } from "@/lib/chat/transcript";
-import type { Citation, DebugRetrieval, DebugUsage } from "@/lib/chat/types";
+import type { Citation, DebugRetrieval, DebugToolCall, DebugUsage } from "@/lib/chat/types";
 
 /**
  * The owner's test chat. Sends each message to POST /api/chat (with debug on), reads the
@@ -159,23 +159,45 @@ export function Playground({ publicKey }: { publicKey: string }) {
 }
 
 function Answer({ entry }: { entry: AssistantEntry }) {
-  const waiting = entry.status === "streaming" && entry.content === "";
+  const toolRunning = entry.tools.some((tool) => tool.state === "running");
+  const waiting = entry.status === "streaming" && entry.content === "" && !toolRunning;
+  const showBubble = entry.content !== "" || waiting || entry.status !== "streaming";
   return (
     <div className="flex max-w-[90%] flex-col gap-2 self-start">
-      <div className="rounded-2xl rounded-bl-sm bg-zinc-100 px-4 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-900">
-        {waiting ? (
-          <span className="text-zinc-500">Thinking…</span>
-        ) : (
-          <AnswerText text={entry.content} sources={entry.sources} />
-        )}
-        {entry.status === "streaming" && !waiting && (
-          <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-zinc-400 align-middle" />
-        )}
-        {entry.status === "stopped" && <span className="text-zinc-500"> (stopped)</span>}
-        {entry.stopReason === "max_tokens" && (
-          <span className="text-amber-700 dark:text-amber-400"> (cut off: answer too long)</span>
-        )}
-      </div>
+      {entry.tools.length > 0 && (
+        <ul className="flex flex-col gap-1 text-xs text-zinc-500">
+          {entry.tools.map((tool) => (
+            <li key={tool.callId} className="flex items-center gap-1.5">
+              {tool.state === "running" ? (
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-500" />
+              ) : tool.state === "done" ? (
+                <span aria-label="done">✓</span>
+              ) : (
+                <span aria-label="failed" className="text-amber-600">
+                  !
+                </span>
+              )}
+              {tool.label}
+            </li>
+          ))}
+        </ul>
+      )}
+      {showBubble && (
+        <div className="rounded-2xl rounded-bl-sm bg-zinc-100 px-4 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-900">
+          {waiting ? (
+            <span className="text-zinc-500">Thinking…</span>
+          ) : (
+            <AnswerText text={entry.content} sources={entry.sources} />
+          )}
+          {entry.status === "streaming" && !waiting && (
+            <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-zinc-400 align-middle" />
+          )}
+          {entry.status === "stopped" && <span className="text-zinc-500"> (stopped)</span>}
+          {entry.stopReason === "max_tokens" && (
+            <span className="text-amber-700 dark:text-amber-400"> (cut off: answer too long)</span>
+          )}
+        </div>
+      )}
 
       {entry.status === "error" && entry.error && (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
@@ -193,8 +215,8 @@ function Answer({ entry }: { entry: AssistantEntry }) {
         </ol>
       )}
 
-      {(entry.retrieval || entry.usage) && (
-        <DebugPanel retrieval={entry.retrieval} usage={entry.usage} />
+      {(entry.retrieval || entry.usage || entry.toolCalls) && (
+        <DebugPanel retrieval={entry.retrieval} usage={entry.usage} toolCalls={entry.toolCalls} />
       )}
     </div>
   );
@@ -238,7 +260,15 @@ function SourceLink({ citation }: { citation: Citation }) {
   );
 }
 
-function DebugPanel({ retrieval, usage }: { retrieval?: DebugRetrieval; usage?: DebugUsage }) {
+function DebugPanel({
+  retrieval,
+  usage,
+  toolCalls,
+}: {
+  retrieval?: DebugRetrieval;
+  usage?: DebugUsage;
+  toolCalls?: DebugToolCall[];
+}) {
   return (
     <details className="rounded-lg border border-zinc-200 text-xs dark:border-zinc-800">
       <summary className="cursor-pointer px-3 py-1.5 text-zinc-500">
@@ -247,8 +277,9 @@ function DebugPanel({ retrieval, usage }: { retrieval?: DebugRetrieval; usage?: 
           <>
             {" "}
             · {usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} in /{" "}
-            {usage.outputTokens} out · {formatUsd(usage.costUsd)} · first token{" "}
-            {formatMs(usage.ttftMs)} · total {formatMs(usage.totalMs)}
+            {usage.outputTokens} out · {usage.modelCalls}{" "}
+            {usage.modelCalls === 1 ? "model call" : "model calls"} · {formatUsd(usage.costUsd)} ·
+            first token {formatMs(usage.ttftMs)} · total {formatMs(usage.totalMs)}
           </>
         )}
       </summary>
@@ -269,6 +300,8 @@ function DebugPanel({ retrieval, usage }: { retrieval?: DebugRetrieval; usage?: 
             <dd>
               <code>{usage.stopReason}</code>
             </dd>
+            <dt className="text-zinc-500">Model calls</dt>
+            <dd>{usage.modelCalls} (totals below cover all of them)</dd>
             <dt className="text-zinc-500">Tokens</dt>
             <dd>
               {usage.inputTokens} input · {usage.cacheReadTokens} cache read ·{" "}
@@ -281,6 +314,36 @@ function DebugPanel({ retrieval, usage }: { retrieval?: DebugRetrieval; usage?: 
               first token {formatMs(usage.ttftMs)} · total {formatMs(usage.totalMs)}
             </dd>
           </dl>
+        )}
+        {toolCalls && toolCalls.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-zinc-500">
+              Tool calls (inputs come from the model, re-checked by the server)
+            </p>
+            <ol className="flex flex-col gap-1.5">
+              {toolCalls.map((call) => (
+                <li
+                  key={call.callId}
+                  className="rounded border border-zinc-200 p-2 dark:border-zinc-800"
+                >
+                  <p className="flex gap-2">
+                    <code>{call.name}</code>
+                    <span
+                      className={
+                        call.isError ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"
+                      }
+                    >
+                      {call.isError ? "error" : "ok"} · {formatMs(call.ms)}
+                    </span>
+                  </p>
+                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                    in: {JSON.stringify(call.input)}
+                    {"\n"}out: {JSON.stringify(call.output)}
+                  </pre>
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
         {retrieval && (
           <div className="flex flex-col gap-2">
