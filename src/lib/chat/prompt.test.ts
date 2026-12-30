@@ -92,6 +92,13 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("only after book_appointment succeeds");
   });
 
+  it("says when to capture a lead and when to hand off to staff", () => {
+    expect(prompt).toContain("With their agreement, use capture_lead");
+    expect(prompt).toContain("Don't use it for bookings");
+    expect(prompt).toContain("use handoff_to_human");
+    expect(prompt).toContain("call 911");
+  });
+
   it("is identical across turns (cacheable): no dates or per-request text", () => {
     expect(buildSystemPrompt(BUSINESS)).toBe(prompt);
     expect(prompt).not.toMatch(/2026|Current date/);

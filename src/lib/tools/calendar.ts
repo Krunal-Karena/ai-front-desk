@@ -24,6 +24,7 @@ import {
   listAppointments,
 } from "@/lib/db/appointments";
 import type { Appointment } from "@/lib/db/schema";
+import { contactFields, hasContact, missingContact } from "./contact";
 import { defineTool, ToolError, type ChatTool, type ToolContext } from "./types";
 
 /**
@@ -64,8 +65,6 @@ export const checkAvailabilityInput = z.object({
     .describe(`How many days to check, starting at date (1-${CALENDAR.maxDaysPerCheck}).`),
 });
 
-const phonePattern = /^\+?[\d\s().-]{7,20}$/;
-
 export const bookAppointmentInput = z
   .object({
     date: dateField,
@@ -75,17 +74,7 @@ export const bookAppointmentInput = z
       .describe(
         "Start time at the business, HH:MM 24-hour, exactly as check_availability listed it.",
       ),
-    name: z.string().trim().min(2).max(100).describe("The visitor's full name."),
-    phone: z
-      .string()
-      .trim()
-      .regex(phonePattern, { error: "Not a valid phone number" })
-      .optional()
-      .describe("The visitor's phone number. A phone number or an email is required."),
-    email: z
-      .email({ error: "Not a valid email address" })
-      .optional()
-      .describe("The visitor's email address. A phone number or an email is required."),
+    ...contactFields,
     service: z
       .string()
       .trim()
@@ -95,10 +84,7 @@ export const bookAppointmentInput = z
         "Short visit type, e.g. 'cleaning' or 'haircut'. Never health details or symptoms.",
       ),
   })
-  .refine((input) => input.phone || input.email, {
-    error: "Give a phone number or an email so the business can reach the visitor",
-    path: ["phone"],
-  });
+  .refine(hasContact, missingContact);
 
 export function calendarTools(business: CalendarRules): ChatTool[] {
   return [checkAvailabilityTool(business), bookAppointmentTool(business)];
