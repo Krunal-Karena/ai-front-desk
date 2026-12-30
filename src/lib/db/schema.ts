@@ -345,3 +345,45 @@ export const llmCalls = pgTable(
 
 export type LLMCallRow = typeof llmCalls.$inferSelect;
 export type NewLLMCall = typeof llmCalls.$inferInsert;
+
+/**
+ * Appointments booked by the receptionist (the mock calendar). Times are absolute
+ * instants (timestamptz); the business's timezone turns them into wall-clock times.
+ *
+ * Double booking is impossible at the database level: an exclusion constraint (added by
+ * hand in migration 0012, since Drizzle can't express it) rejects any row whose time range
+ * overlaps another row of the same business. That holds even when two visitors book the
+ * same slot at the same instant, which an "is it free?" check in app code can't promise.
+ */
+export const appointments = pgTable(
+  "appointments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    // The chat that booked it. Deleting the chat keeps the booking.
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    name: text("name").notNull(),
+    // At least one way to reach the visitor (checked below and by the tool's schema).
+    phone: text("phone"),
+    email: text("email"),
+    // A short visit type ("cleaning"). No health details: see the tool's description.
+    service: text("service"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("appointments_business_id_starts_at_idx").on(table.businessId, table.startsAt),
+    check("appointments_ends_after_start_check", sql`${table.endsAt} > ${table.startsAt}`),
+    check(
+      "appointments_contact_check",
+      sql`${table.phone} is not null or ${table.email} is not null`,
+    ),
+  ],
+);
+
+export type Appointment = typeof appointments.$inferSelect;
