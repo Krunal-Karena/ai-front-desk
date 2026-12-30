@@ -1,5 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { DEFAULT_OPENING_HOURS } from "@/lib/business/settings";
 import { savePageChunks, type EmbeddedChunk } from "@/lib/db/chunks";
 import { db } from "@/lib/db/client";
@@ -11,7 +12,9 @@ import { LLMError, type LLMStopReason } from "@/lib/llm/types";
 import { retrieve } from "@/lib/rag/retrieve";
 import { fakeEmbeddingProvider, fakeVector } from "../../../test/fixtures/fake-embeddings";
 import { fakeLLMProvider } from "../../../test/fixtures/fake-llm";
-import { REFUSAL_REPLY, runChatTurn } from "./turn";
+import { defineTool, ToolError, type ChatTool, type ToolContext } from "@/lib/tools";
+import { CHAT } from "./config";
+import { REFUSAL_REPLY, runChatTurn, TOOL_LIMIT_REPLY } from "./turn";
 import type { ChatEvent } from "./types";
 
 const SITE = "https://maple.example";
@@ -63,15 +66,16 @@ async function run(
   conversationId: string,
   message: string,
   llm = fakeLLMProvider(),
-  signal?: AbortSignal,
-  debug = false,
+  options: { signal?: AbortSignal; debug?: boolean; tools?: ChatTool[] } = {},
 ) {
+  const { signal, debug = false, tools = [] } = options;
   const embedder = fakeEmbeddingProvider();
   const events: ChatEvent[] = [];
   for await (const event of runChatTurn(
     { business, conversationId, message, signal, debug, now: new Date("2026-12-29T21:00:00Z") },
     {
       llm: () => llm.provider,
+      tools: () => tools,
       // The fake embeddings score differently from a real model, so use a looser threshold.
       retrieve: (input) =>
         retrieve({ ...input, minScore: 0.2 }, { embedder: () => embedder.provider }),
@@ -142,8 +146,7 @@ describe("runChatTurn", () => {
       conversation.id,
       "How much does teeth cleaning cost?",
       fakeLLMProvider({ pieces: ["$120 [1]."] }),
-      undefined,
-      true,
+      { debug: true },
     );
     expect(events.map((e) => e.type)).toEqual([
       "start",
@@ -163,7 +166,14 @@ describe("runChatTurn", () => {
 
     const usage = events.find((e) => e.type === "debug_usage");
     expect(usage).toMatchObject({
-      usage: { model: "fake-model", inputTokens: 100, outputTokens: 20, costUsd: 0.001, ttftMs: 5 },
+      usage: {
+        model: "fake-model",
+        inputTokens: 100,
+        outputTokens: 20,
+        costUsd: 0.001,
+        ttftMs: expect.any(Number),
+        modelCalls: 1,
+      },
     });
   });
 
@@ -270,9 +280,182 @@ describe("runChatTurn", () => {
       conversation.id,
       "Hello?",
       fakeLLMProvider({ failWith: new LLMError("aborted", "aborted") }),
-      controller.signal,
+      { signal: controller.signal },
     );
     expect(events.map((e) => e.type)).toEqual(["start", "sources"]);
+  });
+});
+
+describe("runChatTurn tool loop", () => {
+  let business: Business;
+  let seen: { input: unknown; context: ToolContext }[];
+  let tools: ChatTool[];
+  beforeEach(async () => {
+    business = await setup();
+    seen = [];
+    tools = [
+      defineTool({
+        name: "lookup_price",
+        description: "Looks up a service's price.",
+        inputSchema: z.object({ service: z.string().min(1) }),
+        statusLabel: "Looking up prices…",
+        execute: async (input, context) => {
+          seen.push({ input, context });
+          if (input.service === "whitening") throw new ToolError("We don't offer whitening.");
+          return { service: input.service, price: 120 };
+        },
+      }),
+    ];
+  });
+
+  const types = (events: ChatEvent[]) => events.map((e) => e.type);
+  const saved = async (conversationId: string) => (await transcript(conversationId))[1]!.content;
+
+  it("runs the tool the model asks for, sends the result back, and continues the answer", async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({
+      replies: [
+        {
+          pieces: ["Let me check."],
+          toolCalls: [{ id: "c1", name: "lookup_price", input: { service: "cleaning" } }],
+        },
+        { pieces: ["A cleaning is $120."] },
+      ],
+    });
+    const { events, requests } = await run(business, conversation.id, "Cleaning price?", llm, {
+      tools,
+    });
+
+    expect(types(events)).toEqual([
+      "start",
+      "sources",
+      "delta",
+      "tool_status",
+      "tool_status",
+      "delta",
+      "delta",
+      "done",
+    ]);
+    expect(events.filter((e) => e.type === "tool_status")).toEqual([
+      { type: "tool_status", callId: "c1", label: "Looking up prices…", state: "running" },
+      { type: "tool_status", callId: "c1", label: "Looking up prices…", state: "done" },
+    ]);
+
+    // The model saw the tool, and our code (not the model) ran it for this conversation.
+    expect(requests[0]!.tools?.map((t) => t.name)).toEqual(["lookup_price"]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.context).toMatchObject({
+      businessId: business.id,
+      conversationId: conversation.id,
+    });
+
+    // Second call: the first call's messages, then its reply and the result, matched by id.
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.messages.slice(0, -2)).toEqual(requests[0]!.messages);
+    expect(requests[1]!.messages.slice(-2)).toEqual([
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Let me check." },
+          { type: "tool_call", id: "c1", name: "lookup_price", input: { service: "cleaning" } },
+        ],
+      },
+      {
+        role: "tool",
+        results: [
+          { toolCallId: "c1", content: '{"service":"cleaning","price":120}', isError: false },
+        ],
+      },
+    ]);
+
+    expect(await saved(conversation.id)).toBe("Let me check.\n\nA cleaning is $120.");
+    expect(await db.select().from(llmCalls).where(eq(llmCalls.kind, "chat"))).toHaveLength(2);
+  });
+
+  it("returns parallel results together, and failures as error results", async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({
+      replies: [
+        {
+          toolCalls: [
+            { id: "a", name: "lookup_price", input: { service: "cleaning" } },
+            { id: "b", name: "lookup_price", input: { service: "" } },
+            { id: "c", name: "lookup_price", input: { service: "whitening" } },
+          ],
+        },
+        { pieces: ["Cleaning is $120; we don't offer whitening."] },
+      ],
+    });
+    const { events, requests } = await run(business, conversation.id, "Prices?", llm, { tools });
+
+    const finished = events.filter((e) => e.type === "tool_status" && e.state !== "running");
+    expect(finished.map((e) => e.type === "tool_status" && [e.callId, e.state])).toEqual([
+      ["a", "done"],
+      ["b", "failed"],
+      ["c", "failed"],
+    ]);
+    // The invalid input never reached the tool.
+    expect(seen.map((s) => s.input)).toEqual([{ service: "cleaning" }, { service: "whitening" }]);
+
+    const toolMessage = requests[1]!.messages.at(-1);
+    if (toolMessage?.role !== "tool") throw new Error("expected one tool message");
+    expect(toolMessage.results.map((r) => [r.toolCallId, r.isError])).toEqual([
+      ["a", false],
+      ["b", true],
+      ["c", true],
+    ]);
+    expect(toolMessage.results[2]!.content).toBe('{"error":"We don\'t offer whitening."}');
+    // No text before the tools: the answer starts without a blank paragraph.
+    expect(await saved(conversation.id)).toBe("Cleaning is $120; we don't offer whitening.");
+  });
+
+  it(`stops after ${CHAT.maxModelCalls} model calls with a polite reply`, async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({
+      toolCalls: [{ id: "again", name: "lookup_price", input: { service: "cleaning" } }],
+    });
+    const { events, requests } = await run(business, conversation.id, "Loop!", llm, { tools });
+
+    expect(requests).toHaveLength(CHAT.maxModelCalls);
+    // Tools ran after every call but the last.
+    expect(seen).toHaveLength(CHAT.maxModelCalls - 1);
+    expect(await saved(conversation.id)).toBe(TOOL_LIMIT_REPLY);
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "tool_use" });
+  });
+
+  it("adds each tool call and the summed usage in debug mode", async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({
+      replies: [
+        { toolCalls: [{ id: "c1", name: "lookup_price", input: { service: "cleaning" } }] },
+        { pieces: ["$120."] },
+      ],
+    });
+    const { events } = await run(business, conversation.id, "Price?", llm, {
+      tools,
+      debug: true,
+    });
+
+    expect(events.find((e) => e.type === "debug_tool")).toEqual({
+      type: "debug_tool",
+      tool: {
+        callId: "c1",
+        name: "lookup_price",
+        input: { service: "cleaning" },
+        output: { service: "cleaning", price: 120 },
+        isError: false,
+        ms: expect.any(Number),
+      },
+    });
+    expect(events.find((e) => e.type === "debug_usage")).toMatchObject({
+      usage: { inputTokens: 200, outputTokens: 40, costUsd: 0.002, modelCalls: 2 },
+    });
+  });
+
+  it("offers no tools when the business has none", async () => {
+    const conversation = await startConversation(business.id);
+    const { requests } = await run(business, conversation.id, "Hi!");
+    expect(requests[0]!.tools).toBeUndefined();
   });
 });
 

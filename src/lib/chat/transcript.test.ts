@@ -27,6 +27,7 @@ describe("chat transcript", () => {
         status: "streaming",
         sources: [],
         citations: [],
+        tools: [],
       },
     ]);
   });
@@ -48,6 +49,29 @@ describe("chat transcript", () => {
       citations: [source],
       stopReason: "end_turn",
     });
+  });
+
+  it("tracks tool calls by id as they start and finish", () => {
+    const label = "Checking availability…";
+    const state = play([
+      { type: "tool_status", callId: "t1", label, state: "running" },
+      { type: "tool_status", callId: "t2", label, state: "running" },
+      { type: "tool_status", callId: "t2", label, state: "failed" },
+      { type: "tool_status", callId: "t1", label, state: "done" },
+    ]);
+    expect(answer(state).tools).toEqual([
+      { callId: "t1", label, state: "done" },
+      { callId: "t2", label, state: "failed" },
+    ]);
+  });
+
+  it("collects tool debug details in order", () => {
+    const tool = { name: "x", input: {}, output: 1, isError: false, ms: 3 };
+    const state = play([
+      { type: "debug_tool", tool: { ...tool, callId: "t1" } },
+      { type: "debug_tool", tool: { ...tool, callId: "t2" } },
+    ]);
+    expect(answer(state).toolCalls?.map((call) => call.callId)).toEqual(["t1", "t2"]);
   });
 
   it("records a server error", () => {

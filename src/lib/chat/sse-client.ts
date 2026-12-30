@@ -37,6 +37,12 @@ export const chatEventSchema: z.ZodType<ChatEvent> = z.discriminatedUnion("type"
   }),
   z.object({ type: z.literal("error"), message: z.string(), retryable: z.boolean() }),
   z.object({
+    type: z.literal("tool_status"),
+    callId: z.string(),
+    label: z.string(),
+    state: z.enum(["running", "done", "failed"]),
+  }),
+  z.object({
     type: z.literal("debug_retrieval"),
     retrieval: z.object({
       minScore: z.number(),
@@ -68,6 +74,18 @@ export const chatEventSchema: z.ZodType<ChatEvent> = z.discriminatedUnion("type"
       costUsd: z.number().nullable(),
       ttftMs: z.number().nullable(),
       totalMs: z.number(),
+      modelCalls: z.number(),
+    }),
+  }),
+  z.object({
+    type: z.literal("debug_tool"),
+    tool: z.object({
+      callId: z.string(),
+      name: z.string(),
+      input: z.unknown(),
+      output: z.unknown(),
+      isError: z.boolean(),
+      ms: z.number(),
     }),
   }),
 ]);

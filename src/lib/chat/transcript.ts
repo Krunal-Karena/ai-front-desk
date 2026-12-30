@@ -1,10 +1,20 @@
-import type { ChatEvent, Citation, DebugRetrieval, DebugUsage } from "./types";
+import type {
+  ChatEvent,
+  Citation,
+  DebugRetrieval,
+  DebugToolCall,
+  DebugUsage,
+  ToolStatusState,
+} from "./types";
 import type { LLMStopReason } from "../llm/types";
 
 /**
  * The chat UI's state, and how each streamed event changes it. Pure functions (no React),
  * so the trickiest part of the UI is unit-tested; the component only renders the state.
  */
+
+/** A tool call as the chat shows it: "Checking availability…" while running. */
+export type ToolActivity = { callId: string; label: string; state: ToolStatusState };
 
 export type UserEntry = { role: "user"; id: string; content: string };
 
@@ -23,10 +33,14 @@ export type AssistantEntry = {
   sources: Citation[];
   /** The sources the final answer cited. */
   citations: Citation[];
+  /** Tool calls in this turn, in the order they started. */
+  tools: ToolActivity[];
   stopReason?: LLMStopReason;
   error?: { message: string; retryable: boolean };
   retrieval?: DebugRetrieval;
   usage?: DebugUsage;
+  /** Owner debug: each tool call's input and output. */
+  toolCalls?: DebugToolCall[];
 };
 
 export type Entry = UserEntry | AssistantEntry;
@@ -56,6 +70,7 @@ export function startTurn(
         status: "streaming",
         sources: [],
         citations: [],
+        tools: [],
       },
     ],
   };
@@ -83,10 +98,14 @@ export function applyEvent(state: ChatState, assistantId: string, event: ChatEve
           status: "error",
           error: { message: event.message, retryable: event.retryable },
         };
+      case "tool_status":
+        return { ...entry, tools: upsertTool(entry.tools, event) };
       case "debug_retrieval":
         return { ...entry, retrieval: event.retrieval };
       case "debug_usage":
         return { ...entry, usage: event.usage };
+      case "debug_tool":
+        return { ...entry, toolCalls: [...(entry.toolCalls ?? []), event.tool] };
     }
   });
 }
@@ -102,6 +121,14 @@ export function endTurn(
     if ("stopped" in outcome) return { ...entry, status: "stopped" };
     return { ...entry, status: "error", error: { message: outcome.error, retryable: true } };
   });
+}
+
+/** "running" adds the call; "done"/"failed" update it in place. */
+function upsertTool(tools: ToolActivity[], status: ToolActivity): ToolActivity[] {
+  const activity = { callId: status.callId, label: status.label, state: status.state };
+  return tools.some((tool) => tool.callId === status.callId)
+    ? tools.map((tool) => (tool.callId === status.callId ? activity : tool))
+    : [...tools, activity];
 }
 
 function updateAnswer(

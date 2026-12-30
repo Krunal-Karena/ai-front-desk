@@ -6,6 +6,12 @@ import type { ChatEvent } from "./types";
 const EVENTS: ChatEvent[] = [
   { type: "start", conversationId: "c1" },
   { type: "sources", sources: [{ n: 1, title: "Prices", url: "https://m.example/prices" }] },
+  { type: "tool_status", callId: "t1", label: "Checking availability…", state: "running" },
+  { type: "tool_status", callId: "t1", label: "Checking availability…", state: "done" },
+  {
+    type: "debug_tool",
+    tool: { callId: "t1", name: "check", input: { day: "mon" }, output: [], isError: false, ms: 4 },
+  },
   { type: "delta", text: "Cleaning is $120 [1].\nAsk away!" },
   { type: "done", messageId: "m1", citations: [], stopReason: "end_turn" },
 ];

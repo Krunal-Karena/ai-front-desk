@@ -13,4 +13,9 @@ export const CHAT = {
    * are short; the cap bounds the cost of a runaway reply.
    */
   maxTokens: 8000,
+  /**
+   * Model calls per turn: the first, plus one after each round of tool calls. A model can
+   * keep asking for tools (a loop, or a confused plan); the cap bounds cost and latency.
+   */
+  maxModelCalls: 5,
 } as const;

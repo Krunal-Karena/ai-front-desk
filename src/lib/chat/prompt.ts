@@ -1,5 +1,5 @@
 import type { Business } from "../db/schema";
-import type { LLMMessage, LLMRequest } from "../llm/types";
+import type { LLMMessage, LLMRequest, LLMTool } from "../llm/types";
 import type { RetrievedChunk } from "../rag/retrieve";
 import { WEEKDAYS } from "../business/settings";
 import { stripCitationMarkers } from "./citations";
@@ -205,6 +205,8 @@ export type ChatPromptInput = {
   message: string;
   sources: readonly ChatSource[];
   now: Date;
+  /** The tools the model may call this turn (none: a plain answer). */
+  tools?: LLMTool[];
   signal?: AbortSignal;
 };
 
@@ -215,6 +217,7 @@ export function buildChatRequest(input: ChatPromptInput): LLMRequest {
       dynamic: buildDynamicContext(input.now, input.business.timezone),
     },
     messages: buildMessages(input.history, buildUserTurn(input.message, input.sources)),
+    tools: input.tools?.length ? input.tools : undefined,
     maxTokens: CHAT.maxTokens,
     signal: input.signal,
   };

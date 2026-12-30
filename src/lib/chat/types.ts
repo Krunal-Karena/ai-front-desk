@@ -40,7 +40,10 @@ export type DebugRetrieval = {
   embeddingMs: number;
 };
 
-/** What the model call used and how long it took (owner debug only). */
+/**
+ * What the turn's model calls used, summed (owner debug only). Model and stop reason are
+ * the final call's; times are for the whole turn, tool calls included.
+ */
 export type DebugUsage = {
   requestedModel: string;
   model: string;
@@ -52,13 +55,29 @@ export type DebugUsage = {
   costUsd: number | null;
   ttftMs: number | null;
   totalMs: number;
+  /** Model calls in this turn: 1, plus one more after each round of tool calls. */
+  modelCalls: number;
+};
+
+/** Where a tool call is, as the visitor sees it (a label, never the input). */
+export type ToolStatusState = "running" | "done" | "failed";
+
+/** One tool call in full: input, what came back, how long it took (owner debug only). */
+export type DebugToolCall = {
+  callId: string;
+  name: string;
+  input: unknown;
+  output: unknown;
+  isError: boolean;
+  ms: number;
 };
 
 /**
  * What POST /api/chat streams, one Server-Sent Event each, in this order:
- *   start → sources → delta* → done   (or → error at any point after start)
- * With `debug` (the business owner's playground only), `debug_retrieval` follows `sources`
- * and `debug_usage` comes just before `done`.
+ *   start → sources → (delta | tool_status)* → done   (or → error at any point after start)
+ * Each tool call sends tool_status "running" and then "done" or "failed".
+ * With `debug` (the business owner's playground only), `debug_retrieval` follows `sources`,
+ * a `debug_tool` follows each finished tool call, and `debug_usage` comes just before `done`.
  */
 export type ChatEvent =
   /** Sent first, so the client can continue this conversation next turn. */
@@ -71,5 +90,8 @@ export type ChatEvent =
   | { type: "done"; messageId: string; citations: Citation[]; stopReason: LLMStopReason }
   /** Something failed. `message` is safe to show the visitor. */
   | { type: "error"; message: string; retryable: boolean }
+  /** A tool call started or finished. `label` is safe to show, e.g. "Checking availability…". */
+  | { type: "tool_status"; callId: string; label: string; state: ToolStatusState }
   | { type: "debug_retrieval"; retrieval: DebugRetrieval }
+  | { type: "debug_tool"; tool: DebugToolCall }
   | { type: "debug_usage"; usage: DebugUsage };
