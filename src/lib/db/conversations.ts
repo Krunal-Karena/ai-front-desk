@@ -1,10 +1,17 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PUBLIC_KEY_PATTERN } from "@/lib/business/public-key";
 import type { Citation, MessageRole } from "@/lib/chat/types";
 import { db } from "./client";
-import { businesses, conversations, messages, type Business, type Conversation } from "./schema";
+import {
+  businesses,
+  conversations,
+  leads,
+  messages,
+  type Business,
+  type Conversation,
+} from "./schema";
 
 /**
  * Conversation storage for the public chat endpoint.
@@ -13,6 +20,8 @@ import { businesses, conversations, messages, type Business, type Conversation }
  * business always comes from its public key (looked up here, never taken from the
  * request body as an ID), and every query below includes that `businessId`: a
  * conversation id from another business simply isn't found.
+ *
+ * listHandoffs is the one dashboard read here; its page checks ownership before calling it.
  */
 
 /** The business a widget key belongs to, or null (unknown or malformed key). */
@@ -91,4 +100,51 @@ export async function listRecentMessages(
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(limit);
   return rows.reverse();
+}
+
+/**
+ * Flags the conversation for staff (handoff_to_human). Asking again keeps the first time
+ * (coalesce) and the latest reason. Returns null if the conversation isn't this business's.
+ */
+export async function requestHandoff(
+  businessId: string,
+  conversationId: string,
+  reason: string,
+  now: Date,
+): Promise<Conversation | null> {
+  const [conversation] = await db
+    .update(conversations)
+    .set({
+      // Raw sql params skip Drizzle's column mapping, so pass the instant as ISO text.
+      handoffRequestedAt: sql`coalesce(${conversations.handoffRequestedAt}, ${now.toISOString()}::timestamptz)`,
+      handoffReason: reason,
+    })
+    .where(and(eq(conversations.id, conversationId), eq(conversations.businessId, businessId)))
+    .returning();
+  return conversation ?? null;
+}
+
+/**
+ * The inbox's handoff list, newest first, with the visitor's name when the same chat left
+ * a lead. For the dashboard: the page checks the signed-in user owns the business first.
+ */
+export function listHandoffs(businessId: string, limit = 50) {
+  return db
+    .select({
+      conversationId: conversations.id,
+      requestedAt: conversations.handoffRequestedAt,
+      reason: conversations.handoffReason,
+      lastActivityAt: conversations.updatedAt,
+      leadName: leads.name,
+    })
+    .from(conversations)
+    .leftJoin(
+      leads,
+      and(eq(leads.conversationId, conversations.id), eq(leads.businessId, businessId)),
+    )
+    .where(
+      and(eq(conversations.businessId, businessId), isNotNull(conversations.handoffRequestedAt)),
+    )
+    .orderBy(desc(conversations.handoffRequestedAt))
+    .limit(limit);
 }

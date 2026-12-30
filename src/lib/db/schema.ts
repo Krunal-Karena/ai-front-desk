@@ -247,7 +247,7 @@ export type IngestionJob = typeof ingestionJobs.$inferSelect;
 /**
  * One chat between a website visitor and a business's receptionist. Visitors are anonymous:
  * the random id is what the widget keeps to continue the chat, so it's never listed or
- * exposed to anyone else. Handoff state arrives with task 4.3.
+ * exposed to anyone else.
  */
 export const conversations = pgTable(
   "conversations",
@@ -256,9 +256,20 @@ export const conversations = pgTable(
     businessId: uuid("business_id")
       .notNull()
       .references(() => businesses.id, { onDelete: "cascade" }),
+    // Set when the receptionist hands the chat to staff (handoff_to_human). A timestamp
+    // rather than a boolean: it says whether *and* when, and the inbox sorts by it.
+    handoffRequestedAt: timestamp("handoff_requested_at", { withTimezone: true }),
+    // Why, in the model's words (sensitive numbers redacted).
+    handoffReason: text("handoff_reason"),
     ...timestamps, // updated_at = last activity
   },
-  (table) => [index("conversations_business_id_idx").on(table.businessId, table.updatedAt)],
+  (table) => [
+    index("conversations_business_id_idx").on(table.businessId, table.updatedAt),
+    // The inbox lists only handed-off chats: a partial index holds just those rows.
+    index("conversations_handoff_idx")
+      .on(table.businessId, table.handoffRequestedAt)
+      .where(sql`${table.handoffRequestedAt} is not null`),
+  ],
 );
 
 export type Conversation = typeof conversations.$inferSelect;
@@ -387,3 +398,40 @@ export const appointments = pgTable(
 );
 
 export type Appointment = typeof appointments.$inferSelect;
+
+/**
+ * Visitors who want the business to follow up (capture_lead): a callback, a quote, a
+ * question the receptionist couldn't answer. Structured fields instead of one blob of chat
+ * text, so the inbox can show and sort them, and a CRM export later is a straight mapping.
+ *
+ * One lead per conversation: when the model calls capture_lead again with corrected
+ * details, the row is updated (unique conversation_id + upsert), not duplicated.
+ */
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    // Deleting the chat keeps the lead (set null); several null rows don't clash.
+    conversationId: uuid("conversation_id")
+      .unique("leads_conversation_id_unique")
+      .references(() => conversations.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    phone: text("phone"),
+    email: text("email"),
+    // What they want, in a few words ("quote for a wedding party of 6").
+    intent: text("intent").notNull(),
+    // Free text on purpose: "weekday mornings" isn't a slot the calendar can hold.
+    preferredTime: text("preferred_time"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (table) => [
+    index("leads_business_id_created_at_idx").on(table.businessId, table.createdAt),
+    check("leads_contact_check", sql`${table.phone} is not null or ${table.email} is not null`),
+  ],
+);
+
+export type Lead = typeof leads.$inferSelect;

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, lt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lt } from "drizzle-orm";
 import { db } from "./client";
 import { appointments, type Appointment } from "./schema";
 
@@ -21,6 +21,20 @@ export function listAppointments(businessId: string, from: Date, to: Date): Prom
       ),
     )
     .orderBy(asc(appointments.startsAt));
+}
+
+/** The inbox's booking list: appointments that haven't ended yet, soonest first. */
+export function listUpcomingAppointments(
+  businessId: string,
+  now: Date,
+  limit = 50,
+): Promise<Appointment[]> {
+  return db
+    .select()
+    .from(appointments)
+    .where(and(eq(appointments.businessId, businessId), gte(appointments.endsAt, now)))
+    .orderBy(asc(appointments.startsAt))
+    .limit(limit);
 }
 
 /** This conversation's booking at exactly this time, if it already made one. */
