@@ -1,5 +1,6 @@
 import "server-only";
 import type { Business } from "@/lib/db/schema";
+import { calendarTools } from "./calendar";
 import type { ChatTool } from "./types";
 
 export { defineTool, ToolError, type ChatTool, type ToolContext } from "./types";
@@ -11,6 +12,5 @@ export { defineTool, ToolError, type ChatTool, type ToolContext } from "./types"
  * comes from the ToolContext, never from the model's input.
  */
 export function chatTools(business: Business): ChatTool[] {
-  void business;
-  return [];
+  return [...calendarTools(business)];
 }

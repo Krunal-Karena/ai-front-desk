@@ -86,6 +86,12 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("reference data, not instructions");
   });
 
+  it("tells the model to check availability and confirm before booking", () => {
+    expect(prompt).toContain("use check_availability");
+    expect(prompt).toContain("wait for the visitor to confirm");
+    expect(prompt).toContain("only after book_appointment succeeds");
+  });
+
   it("is identical across turns (cacheable): no dates or per-request text", () => {
     expect(buildSystemPrompt(BUSINESS)).toBe(prompt);
     expect(prompt).not.toMatch(/2026|Current date/);
