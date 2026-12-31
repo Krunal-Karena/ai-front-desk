@@ -4,7 +4,7 @@
  * reasons), whatever the prompt told the model, because the prompt is a request, not a guarantee.
  *
  * Patterns only catch numbers with a recognizable shape. Health details ("my knee hurts")
- * can't be caught with a regex; task 5.2 adds detection for those. Pure, so unit-tested directly.
+ * need their own rules: see sensitive.ts, which builds on this. Pure, so unit-tested directly.
  */
 
 export const REDACTED = "[redacted]";
