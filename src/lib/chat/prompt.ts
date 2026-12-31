@@ -197,6 +197,8 @@ export type ChatPromptInput = {
   message: string;
   sources: readonly ChatSource[];
   now: Date;
+  /** Per-turn notes from the server for the model (e.g. "the visitor shared health details"). */
+  notes?: readonly string[];
   /** The tools the model may call this turn (none: a plain answer). */
   tools?: LLMTool[];
   signal?: AbortSignal;
@@ -206,7 +208,11 @@ export function buildChatRequest(input: ChatPromptInput): LLMRequest {
   return {
     system: {
       stable: buildSystemPrompt(input.business),
-      dynamic: buildDynamicContext(input.now, input.business.timezone),
+      // Per-turn server notes go here, in our own (trusted) channel, never in the user turn.
+      dynamic: [
+        buildDynamicContext(input.now, input.business.timezone),
+        ...(input.notes ?? []),
+      ].join("\n\n"),
     },
     messages: buildMessages(input.history, buildUserTurn(input.message, input.sources)),
     tools: input.tools?.length ? input.tools : undefined,

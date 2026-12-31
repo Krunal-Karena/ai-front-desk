@@ -1,5 +1,11 @@
 import "server-only";
 import { addMessage, listRecentMessages } from "@/lib/db/conversations";
+import { redactSensitive } from "@/lib/guardrails/redact";
+import {
+  screenVisitorMessage,
+  sensitiveModelNote,
+  sensitiveNotice,
+} from "@/lib/guardrails/sensitive";
 import type { Business } from "@/lib/db/schema";
 import { getLLMProvider, LLMError, type LLMProvider, type LLMResult } from "@/lib/llm";
 import { withUsageLogging } from "@/lib/llm/logging";
@@ -14,7 +20,7 @@ import type { ChatEvent, DebugChunk, DebugRetrieval, DebugToolCall, DebugUsage }
 /**
  * One chat turn, end to end (RAG):
  *
- *   load history → save the visitor's message → retrieve → build prompt
+ *   load history → screen and save the visitor's message → retrieve → build prompt
  *   → stream the model's answer (running any tools it asks for, then calling it again)
  *   → save the answer with its citations
  *
@@ -65,11 +71,15 @@ export async function* runChatTurn(
   try {
     // History first, so it doesn't include the message we're about to save.
     const history = await listRecentMessages(business.id, conversationId, CHAT.historyMessages);
-    await addMessage(business.id, conversationId, { role: "user", content: message });
+
+    // Sensitive data: card/SSN numbers never go further than this line; health details reach
+    // the model for this turn only (it must still spot an emergency) and are never stored.
+    const screened = screenVisitorMessage(message);
+    await addMessage(business.id, conversationId, { role: "user", content: screened.forStorage });
 
     // Retrieval uses only the latest message. A follow-up like "and on Saturdays?" retrieves
     // poorly; rewriting it into a standalone question is a later improvement.
-    const retrieval = await deps.retrieve({ businessId: business.id, query: message });
+    const retrieval = await deps.retrieve({ businessId: business.id, query: screened.forModel });
     const sources = groupSources(retrieval.chunks);
     const citable = sources.map(toCitation);
     yield { type: "sources", sources: citable };
@@ -80,7 +90,8 @@ export async function* runChatTurn(
     const request = buildChatRequest({
       business,
       history,
-      message,
+      message: screened.forModel,
+      notes: screened.kinds.length ? [sensitiveModelNote(screened.kinds)] : [],
       sources,
       tools: toLLMTools(tools),
       now: input.now ?? new Date(),
@@ -100,6 +111,12 @@ export async function* runChatTurn(
     const messages = [...request.messages];
     const results: LLMResult[] = [];
     let text = "";
+    // The gentle "please don't share that here" is ours, not the model's: same words every
+    // time, and shown even if the model call fails. The answer follows on a new paragraph.
+    if (screened.kinds.length) {
+      text = sensitiveNotice(screened.kinds);
+      yield { type: "delta", text };
+    }
     let result: LLMResult;
     let hitToolLimit = false;
     const started = performance.now();
@@ -173,7 +190,8 @@ export async function* runChatTurn(
     const citations = extractCitations(text, citable);
     const messageId = await addMessage(business.id, conversationId, {
       role: "assistant",
-      content: text,
+      // In case the model echoed a number back anyway.
+      content: redactSensitive(text),
       citations,
       stopReason: result.stopReason,
       model: result.model,

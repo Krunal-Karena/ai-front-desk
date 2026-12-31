@@ -8,6 +8,8 @@ import { getConversation, startConversation } from "@/lib/db/conversations";
 import { conversations, leads, llmCalls, messages, user, type Business } from "@/lib/db/schema";
 import { addSource } from "@/lib/db/sources";
 import { createBusiness } from "@/lib/db/tenant";
+import { REDACTED } from "@/lib/guardrails/redact";
+import { HEALTH_REDACTED, sensitiveModelNote, sensitiveNotice } from "@/lib/guardrails/sensitive";
 import { LLMError, type LLMStopReason } from "@/lib/llm/types";
 import { retrieve } from "@/lib/rag/retrieve";
 import { fakeEmbeddingProvider, fakeVector } from "../../../test/fixtures/fake-embeddings";
@@ -456,6 +458,70 @@ describe("runChatTurn tool loop", () => {
     const conversation = await startConversation(business.id);
     const { requests } = await run(business, conversation.id, "Hi!");
     expect(requests[0]!.tools).toBeUndefined();
+  });
+});
+
+describe("sensitive data in visitor messages", () => {
+  let business: Business;
+  beforeEach(async () => {
+    business = await setup();
+  });
+
+  const userTurnOf = (requests: { messages: unknown[] }[]) => {
+    const last = requests[0]!.messages.at(-1) as { content?: unknown } | undefined;
+    return String(last?.content ?? "");
+  };
+
+  it("shows a gentle reminder, lets the model see health details, and never stores them", async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({ pieces: ["Please call 911 now."] });
+    const { events, requests } = await run(
+      business,
+      conversation.id,
+      "I have chest pain right now. Are you open?",
+      llm,
+    );
+
+    // The model saw the real message (it must spot the emergency) plus our note.
+    expect(userTurnOf(requests)).toContain("I have chest pain right now. Are you open?");
+    expect(requests[0]!.system.dynamic).toContain(sensitiveModelNote(["health"]));
+    expect(requests[0]!.system.stable).not.toContain("health details. A reminder");
+
+    // The reminder comes first, from us, then the model's answer on a new paragraph.
+    const notice = sensitiveNotice(["health"]);
+    const deltas = events.flatMap((e) => (e.type === "delta" ? [e.text] : []));
+    expect(deltas.join("")).toBe(`${notice}\n\nPlease call 911 now.`);
+
+    const [visitor, answer] = await transcript(conversation.id);
+    expect(visitor!.content).toBe(`${HEALTH_REDACTED} Are you open?`);
+    expect(answer!.content).toBe(`${notice}\n\nPlease call 911 now.`);
+  });
+
+  it("keeps card numbers from the model, the embeddings and the database", async () => {
+    const conversation = await startConversation(business.id);
+    const llm = fakeLLMProvider({
+      pieces: ["We can't take payments here. Your card 4111 1111 1111 1111 is safe."],
+    });
+    const { requests } = await run(
+      business,
+      conversation.id,
+      "Can I prepay with 4111 1111 1111 1111?",
+      llm,
+    );
+
+    expect(userTurnOf(requests)).toContain(`Can I prepay with ${REDACTED}?`);
+    expect(userTurnOf(requests)).not.toContain("4111");
+    const rows = await transcript(conversation.id);
+    expect(rows.map((row) => row.content.includes("4111"))).toEqual([false, false]);
+    expect(rows[1]!.content).toContain(`Your card ${REDACTED} is safe.`);
+  });
+
+  it("adds nothing to clean messages", async () => {
+    const conversation = await startConversation(business.id);
+    const { events, requests } = await run(business, conversation.id, "Are you open Monday?");
+    expect(requests[0]!.system.dynamic).not.toContain("visitor's latest message contained");
+    const first = events.find((e) => e.type === "delta");
+    expect(first?.type === "delta" && first.text).toBe("Hello");
   });
 });
 
