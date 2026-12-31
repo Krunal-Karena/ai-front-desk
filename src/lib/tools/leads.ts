@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { saveConversationLead } from "@/lib/db/leads";
 import { redactSensitive } from "@/lib/guardrails/redact";
+import { redactForStorage } from "@/lib/guardrails/sensitive";
 import { contactFields, hasContact, missingContact } from "./contact";
 import { defineTool } from "./types";
 
@@ -48,14 +49,15 @@ export const captureLeadTool = defineTool({
   inputSchema: captureLeadInput,
   statusLabel: "Saving your details…",
   execute: async (input, context) => {
-    // The descriptions ask the model not to record these; redaction makes sure.
+    // The descriptions ask the model not to record these; redaction makes sure (numbers and
+    // health details in the free text, numbers in the name).
     const lead = await saveConversationLead(context.businessId, context.conversationId, {
       name: redactSensitive(input.name),
       phone: input.phone ?? null,
       email: input.email ?? null,
-      intent: redactSensitive(input.intent),
-      preferredTime: input.preferredTime ? redactSensitive(input.preferredTime) : null,
-      notes: input.notes ? redactSensitive(input.notes) : null,
+      intent: redactForStorage(input.intent),
+      preferredTime: input.preferredTime ? redactForStorage(input.preferredTime) : null,
+      notes: input.notes ? redactForStorage(input.notes) : null,
     });
     return {
       saved: true,

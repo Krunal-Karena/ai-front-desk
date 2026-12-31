@@ -8,6 +8,7 @@ import { listLeads } from "@/lib/db/leads";
 import { leads, user, type Business } from "@/lib/db/schema";
 import { createBusiness } from "@/lib/db/tenant";
 import { REDACTED } from "@/lib/guardrails/redact";
+import { HEALTH_REDACTED } from "@/lib/guardrails/sensitive";
 import type { ToolCallPart } from "@/lib/llm/types";
 import { handoffTool } from "./handoff";
 import { captureLeadTool } from "./leads";
@@ -102,6 +103,12 @@ describe("capture_lead", () => {
     );
     const [row] = await db.select().from(leads);
     expect(row!.notes).toBe(`card ${REDACTED}, ssn ${REDACTED}, call after 5pm`);
+  });
+
+  it("removes health details the model wrote into the lead", async () => {
+    await call("capture_lead", lead({ notes: "Has a bad toothache. Prefers texts." }));
+    const [row] = await db.select().from(leads);
+    expect(row!.notes).toBe(`${HEALTH_REDACTED} Prefers texts.`);
   });
 
   it("needs a way to reach the visitor and an intent", async () => {

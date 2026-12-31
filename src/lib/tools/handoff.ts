@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Business } from "@/lib/db/schema";
 import { requestHandoff } from "@/lib/db/conversations";
-import { redactSensitive } from "@/lib/guardrails/redact";
+import { redactForStorage } from "@/lib/guardrails/sensitive";
 import { defineTool } from "./types";
 
 /**
@@ -33,7 +33,7 @@ export function handoffTool(business: Pick<Business, "handoffPhone" | "handoffEm
       const conversation = await requestHandoff(
         context.businessId,
         context.conversationId,
-        redactSensitive(reason),
+        redactForStorage(reason),
         context.now,
       );
       // The server created this conversation for this business; missing means a bug.

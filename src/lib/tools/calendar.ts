@@ -24,6 +24,7 @@ import {
   listAppointments,
 } from "@/lib/db/appointments";
 import type { Appointment } from "@/lib/db/schema";
+import { redactForStorage } from "@/lib/guardrails/sensitive";
 import { contactFields, hasContact, missingContact } from "./contact";
 import { defineTool, ToolError, type ChatTool, type ToolContext } from "./types";
 
@@ -157,7 +158,7 @@ export function bookAppointmentTool(business: CalendarRules) {
         name: input.name,
         phone: input.phone ?? null,
         email: input.email ?? null,
-        service: input.service || null,
+        service: input.service ? redactForStorage(input.service) : null,
       });
       if (!created.ok) {
         // Someone else booked an overlapping time between our check and our insert.
