@@ -1,4 +1,11 @@
-import { configUrl, embedUrl, readScriptConfig, type ScriptConfig } from "./script-config";
+import {
+  configUrl,
+  embedUrl,
+  parseWidgetConfig,
+  readScriptConfig,
+  type ScriptConfig,
+  type WidgetConfig,
+} from "./script-config";
 
 /**
  * widget.js: the one file a business adds to its website. Built by esbuild into
@@ -23,13 +30,18 @@ const CHAT_ICON =
 const CLOSE_ICON =
   '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
 
+/**
+ * The owner's brand color and text color arrive as CSS custom properties set on the host
+ * element (validated "#rrggbb" values, see parseWidgetConfig), so the stylesheet itself
+ * never contains data from the network.
+ */
 const STYLES = `
   :host { all: initial; }
   .launcher {
     position: fixed; right: 20px; bottom: 20px; z-index: 2147483647;
     width: 56px; height: 56px; border: 0; border-radius: 50%; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    background: #18181b; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+    background: var(--afd-color); color: var(--afd-text); box-shadow: 0 6px 20px rgba(0,0,0,.25);
   }
   .launcher:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
   .panel {
@@ -40,8 +52,9 @@ const STYLES = `
   }
   .panel[hidden] { display: none; }
   .panel iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .left .launcher, .left .panel { right: auto; left: 20px; }
   @media (max-width: 480px) {
-    .panel { right: 8px; left: 8px; bottom: 84px; width: auto; max-width: none; }
+    .panel, .left .panel { right: 8px; left: 8px; bottom: 84px; width: auto; max-width: none; }
   }
 `;
 
@@ -53,15 +66,15 @@ async function start() {
   }
   if (document.getElementById(HOST_ID)) return; // the script was included twice
 
-  let businessName: string;
+  let widget: WidgetConfig;
   try {
     const response = await fetch(configUrl(config), { credentials: "omit" });
+    if (response.status === 429) {
+      console.warn("AI Front Desk: too many requests from this browser; try again in a minute.");
+      return;
+    }
     if (!response.ok) throw new Error(String(response.status));
-    const body: unknown = await response.json();
-    businessName =
-      typeof body === "object" && body && "name" in body && typeof body.name === "string"
-        ? body.name
-        : "Chat";
+    widget = parseWidgetConfig(await response.json());
   } catch {
     // A site that isn't on the allowlist gets no CORS headers, so this fails without details.
     console.warn(
@@ -71,19 +84,26 @@ async function start() {
   }
 
   // A script in <head> without async/defer can finish before <body> exists.
-  if (document.body) mount(config, businessName);
-  else document.addEventListener("DOMContentLoaded", () => mount(config, businessName));
+  if (document.body) mount(config, widget);
+  else document.addEventListener("DOMContentLoaded", () => mount(config, widget));
 }
 
-function mount(config: ScriptConfig, businessName: string) {
+function mount(config: ScriptConfig, widget: WidgetConfig) {
+  const businessName = widget.name;
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.style.setProperty("--afd-color", widget.color);
+  host.style.setProperty("--afd-text", widget.textColor);
   // The shadow root isolates *styles*. It isn't a security boundary (the host page's own
   // scripts control the page either way), so it's "open"; the iframe is the boundary.
   const root = host.attachShadow({ mode: "open" });
 
   const style = document.createElement("style");
   style.textContent = STYLES;
+
+  // Everything sits in one wrapper whose class picks the corner (.left / .right).
+  const wrapper = document.createElement("div");
+  wrapper.className = widget.position;
 
   const panel = document.createElement("div");
   panel.className = "panel";
@@ -117,7 +137,8 @@ function mount(config: ScriptConfig, businessName: string) {
   }
 
   launcher.addEventListener("click", () => setOpen(panel.hidden));
-  root.append(style, panel, launcher);
+  wrapper.append(panel, launcher);
+  root.append(style, wrapper);
   document.body.appendChild(host);
 
   let wasOpen = false;

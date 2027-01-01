@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getBusinessByPublicKey } from "@/lib/db/conversations";
+import { defaultGreeting, readableTextColor } from "@/lib/widget/appearance";
 import { EmbedChat } from "./embed-chat";
 
 // Chat pages of individual businesses have no business being in search results.
@@ -27,5 +28,16 @@ async function Embed(props: { params: Promise<{ key: string }> }) {
   const business = await getBusinessByPublicKey(decodeURIComponent(key));
   if (!business) notFound();
   // The public key is public by design (it's in the site's <script> tag).
-  return <EmbedChat publicKey={business.publicKey} businessName={business.name} />;
+  return (
+    <EmbedChat
+      publicKey={business.publicKey}
+      businessName={business.name}
+      greeting={business.widgetGreeting ?? defaultGreeting(business.name)}
+      // Validated "#rrggbb" on save (businessSettingsSchema), so safe in a style attribute.
+      accent={{
+        background: business.widgetColor,
+        color: readableTextColor(business.widgetColor),
+      }}
+    />
+  );
 }

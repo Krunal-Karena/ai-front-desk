@@ -11,11 +11,21 @@ import type { Citation } from "@/lib/chat/types";
  * page. Presentation only: the state and the network calls live in useChat().
  */
 
+/**
+ * The business's brand color for the visitor's bubbles and the Send button (the widget),
+ * as inline styles that override the default zinc classes. Values are validated "#rrggbb".
+ */
+export type Accent = { background: string; color: string };
+
+/** Show how many characters are left once the message is this close to the cap. */
+const SHOW_REMAINING_AT = CHAT.maxMessageChars - 200;
+
 export function ChatMessages(props: {
   entries: Entry[];
   emptyHint: ReactNode;
   /** Extra content under an answer (the playground's debug panel). */
   renderExtra?: (entry: AssistantEntry) => ReactNode;
+  accent?: Accent;
 }) {
   if (props.entries.length === 0) {
     return <p className="m-auto text-center text-sm text-zinc-500">{props.emptyHint}</p>;
@@ -24,6 +34,7 @@ export function ChatMessages(props: {
     entry.role === "user" ? (
       <p
         key={entry.id}
+        style={props.accent}
         className="max-w-[80%] self-end rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2 text-sm whitespace-pre-wrap text-white dark:bg-zinc-100 dark:text-zinc-900"
       >
         {entry.content}
@@ -43,13 +54,15 @@ export function ChatComposer(props: {
   onSend: () => void;
   onStop: () => void;
   busy: boolean;
+  accent?: Accent;
 }) {
   function submit(event: FormEvent) {
     event.preventDefault();
     props.onSend();
   }
+  const remaining = CHAT.maxMessageChars - props.value.length;
   return (
-    <form onSubmit={submit} className="flex gap-2">
+    <form onSubmit={submit} className="flex flex-wrap gap-2">
       <input
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
@@ -70,10 +83,16 @@ export function ChatComposer(props: {
         <button
           type="submit"
           disabled={!props.value.trim()}
+          style={props.accent}
           className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
         >
           Send
         </button>
+      )}
+      {props.value.length >= SHOW_REMAINING_AT && (
+        <p className="w-full text-xs text-zinc-500" aria-live="polite">
+          {remaining} characters left
+        </p>
       )}
     </form>
   );
@@ -83,7 +102,9 @@ export function ChatComposer(props: {
 export function Answer({ entry, children }: { entry: AssistantEntry; children?: ReactNode }) {
   const toolRunning = entry.tools.some((tool) => tool.state === "running");
   const waiting = entry.status === "streaming" && entry.content === "" && !toolRunning;
-  const showBubble = entry.content !== "" || waiting || entry.status !== "streaming";
+  // No empty bubble above an error that came before any text (e.g. a 429).
+  const showBubble =
+    entry.content !== "" || waiting || (entry.status !== "streaming" && entry.status !== "error");
   return (
     <div className="flex max-w-[90%] flex-col gap-2 self-start">
       {entry.tools.length > 0 && (
