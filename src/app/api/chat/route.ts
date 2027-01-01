@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { env } from "@/env";
 import { auth } from "@/lib/auth/auth";
 import { CHAT } from "@/lib/chat/config";
 import { SSE_HEADERS, toSSEStream } from "@/lib/chat/sse";
 import { runChatTurn } from "@/lib/chat/turn";
 import { getBusinessByPublicKey, getConversation, startConversation } from "@/lib/db/conversations";
 import { getOwnedBusiness } from "@/lib/db/tenant";
+import { isSameOrigin } from "@/lib/widget/origins";
 
 /**
  * POST /api/chat: one visitor message in, the receptionist's answer streamed back as
@@ -13,8 +15,10 @@ import { getOwnedBusiness } from "@/lib/db/tenant";
  * Problems we can detect before streaming get a normal HTTP status (400/404); once the
  * stream has started the status is 200, so later failures arrive as an `error` event.
  *
- * Still to come: the Origin allowlist + CORS for the widget (task 6.1) and rate limiting
- * (task 6.2). Until then this endpoint answers any caller that knows a public key.
+ * Callers are our own pages: the dashboard playground and the widget's iframe
+ * (/embed/[key]), both on our origin. Another website's script calling this directly is
+ * refused; which sites may *show* the widget is enforced on the embed page instead (see
+ * src/lib/widget/origins.ts). Rate limiting arrives with task 6.2.
  */
 
 // Streaming answers can take a while; the platform cuts the function off after this.
@@ -39,6 +43,9 @@ async function isOwner(request: Request, businessId: string): Promise<boolean> {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOrigin(request.headers.get("origin"), new URL(env.BETTER_AUTH_URL).origin)) {
+    return Response.json({ error: "origin_not_allowed" }, { status: 403 });
+  }
   const body = chatRequestSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) {
     return Response.json(

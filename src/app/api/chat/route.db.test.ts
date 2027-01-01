@@ -39,11 +39,11 @@ const SETTINGS = {
   allowedOrigins: [],
 };
 
-function chat(body: unknown) {
+function chat(body: unknown, origin?: string) {
   return POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(origin ? { origin } : {}) },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
@@ -101,6 +101,21 @@ describe("POST /api/chat", () => {
     ["a malformed conversation id", { publicKey: "pk_x", message: "hi", conversationId: "1" }],
   ])("rejects %s with 400", async (_, body) => {
     expect((await chat(body)).status).toBe(400);
+  });
+
+  it("accepts our own origin and refuses other websites' scripts", async () => {
+    const ours = await chat(
+      { publicKey: business.publicKey, message: "hi" },
+      "http://localhost:3000",
+    );
+    expect(ours.status).toBe(200);
+    await ours.text();
+    const theirs = await chat(
+      { publicKey: business.publicKey, message: "hi" },
+      "https://evil.example",
+    );
+    expect(theirs.status).toBe(403);
+    expect(await theirs.json()).toEqual({ error: "origin_not_allowed" });
   });
 
   it("returns 404 for an unknown key", async () => {
