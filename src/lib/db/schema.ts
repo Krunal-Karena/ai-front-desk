@@ -7,6 +7,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -21,6 +22,7 @@ import type { CrawlState } from "../ingestion/crawl";
 import { INGESTION_STATUSES } from "../ingestion/status";
 import { LLM_CALL_KINDS } from "../llm/call-kinds";
 import { SOURCE_STATUSES, SOURCE_TYPES } from "../sources/input";
+import { DEFAULT_WIDGET_COLOR, WIDGET_POSITIONS } from "../widget/appearance";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -41,6 +43,8 @@ const timestamps = {
 
 /** Drives per-type behavior later (e.g. "no medical advice" rules for clinics). */
 export const businessType = pgEnum("business_type", BUSINESS_TYPES);
+/** Which bottom corner of the business's site the widget's launcher sits in. */
+export const widgetPosition = pgEnum("widget_position", WIDGET_POSITIONS);
 
 /** A business using the receptionist. Values are validated by businessSettingsSchema. */
 export const businesses = pgTable(
@@ -72,6 +76,10 @@ export const businesses = pgTable(
       .default(sql`'{}'::text[]`),
     // Identifies the business in the widget's <script> tag. Public, not a secret.
     publicKey: text("public_key").notNull().unique(),
+    // Widget look: brand color ("#rrggbb"), greeting (null = the default one), corner.
+    widgetColor: text("widget_color").notNull().default(DEFAULT_WIDGET_COLOR),
+    widgetGreeting: text("widget_greeting"),
+    widgetPosition: widgetPosition("widget_position").notNull().default("right"),
     ...timestamps,
   },
   // Every dashboard query filters by owner, so index it.
@@ -435,3 +443,23 @@ export const leads = pgTable(
 );
 
 export type Lead = typeof leads.$inferSelect;
+
+/**
+ * Fixed-window rate-limit counters (see src/lib/rate-limit/). One row per limit key and
+ * window, e.g. ("chat:ip:<hash>", 12:04:00) → 7 requests so far. Not business-owned data:
+ * keys are opaque, and rows older than a day are pruned.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (table) => [
+    // The upsert's conflict target, and the lookup for every check.
+    primaryKey({ columns: [table.key, table.windowStart] }),
+    // Pruning deletes by age.
+    index("rate_limits_window_start_idx").on(table.windowStart),
+  ],
+);
