@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parseStoredChat, serializeChat } from "@/lib/chat/persist";
+import { requestErrorMessage } from "@/lib/chat/request-errors";
 import { readChatEvents } from "@/lib/chat/sse-client";
 import { applyEvent, EMPTY_CHAT, endTurn, startTurn, type ChatState } from "@/lib/chat/transcript";
 
@@ -60,8 +61,7 @@ export function useChat(options: { publicKey: string; debug?: boolean; storageKe
       });
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
-        const code = typeof body === "object" && body && "error" in body ? body.error : null;
-        throw new Error(`Request failed (${response.status}${code ? `: ${String(code)}` : ""})`);
+        throw new Error(requestErrorMessage(response.status, body));
       }
       for await (const chatEvent of readChatEvents(response)) {
         setChat((state) => applyEvent(state, assistantId, chatEvent));

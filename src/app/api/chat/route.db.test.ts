@@ -1,9 +1,10 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_OPENING_HOURS } from "@/lib/business/settings";
 import { db } from "@/lib/db/client";
-import { messages, user, type Business } from "@/lib/db/schema";
+import { messages, rateLimits, user, type Business } from "@/lib/db/schema";
 import { createBusiness } from "@/lib/db/tenant";
+import { RATE_LIMITS, windowStart } from "@/lib/rate-limit/limits";
 import { fakeEmbeddingProvider } from "../../../../test/fixtures/fake-embeddings";
 import { fakeLLMProvider } from "../../../../test/fixtures/fake-llm";
 import { POST } from "./route";
@@ -39,11 +40,15 @@ const SETTINGS = {
   allowedOrigins: [],
 };
 
-function chat(body: unknown, origin?: string) {
+function chat(body: unknown, origin?: string, ip = "203.0.113.1") {
   return POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(origin ? { origin } : {}) },
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": ip,
+        ...(origin ? { origin } : {}),
+      },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
@@ -65,7 +70,7 @@ describe("POST /api/chat", () => {
   let business: Business;
   beforeEach(async () => {
     session.userId = null;
-    await db.execute(sql`truncate table businesses, "user" cascade`);
+    await db.execute(sql`truncate table businesses, "user", rate_limits cascade`);
     await db.insert(user).values({ id: "alice", name: "alice", email: "alice@example.com" });
     business = await createBusiness("alice", { ...SETTINGS, name: "Maple Street Dental" });
   });
@@ -167,6 +172,72 @@ describe("POST /api/chat", () => {
       session.userId = "alice";
       const events = await readEvents(await chat({ publicKey: business.publicKey, message: "hi" }));
       expect(events.map(([name]) => name)).not.toContain("debug_usage");
+    });
+  });
+
+  describe("abuse controls", () => {
+    it("refuses an IP over its per-minute limit with 429 and Retry-After; other IPs go on", async () => {
+      const { max } = RATE_LIMITS.chatPerIp;
+      // Invalid bodies are cheap, and still count: the IP check comes before parsing.
+      for (let i = 0; i < max; i++) {
+        expect((await chat({}, undefined, "198.51.100.9")).status).toBe(400);
+      }
+      const refused = await chat({}, undefined, "198.51.100.9");
+      expect(refused.status).toBe(429);
+      const body = await refused.json();
+      expect(body.error).toBe("rate_limited");
+      expect(Number(refused.headers.get("retry-after"))).toBe(body.retryAfterSeconds);
+      expect(body.retryAfterSeconds).toBeGreaterThan(0);
+
+      const other = await chat(
+        { publicKey: business.publicKey, message: "hi" },
+        undefined,
+        "198.51.100.10",
+      );
+      expect(other.status).toBe(200);
+    });
+
+    it("refuses a conversation that used up its hourly messages", async () => {
+      const first = await readEvents(
+        await chat({ publicKey: business.publicKey, message: "Hello" }),
+      );
+      const conversationId = first[0]![1].conversationId as string;
+      const { max, windowSeconds } = RATE_LIMITS.chatPerConversation;
+      await db
+        .update(rateLimits)
+        .set({ count: max })
+        .where(
+          and(
+            eq(rateLimits.key, `chatPerConversation:${conversationId}`),
+            eq(rateLimits.windowStart, windowStart(new Date(), windowSeconds)),
+          ),
+        );
+
+      const response = await chat(
+        { publicKey: business.publicKey, conversationId, message: "again" },
+        undefined,
+        "198.51.100.11", // a new IP doesn't help
+      );
+      expect(response.status).toBe(429);
+      // A new conversation still works.
+      expect((await chat({ publicKey: business.publicKey, message: "hi" })).status).toBe(200);
+    });
+
+    it("refuses every visitor once the business's daily limit is reached", async () => {
+      const { max, windowSeconds } = RATE_LIMITS.chatPerBusiness;
+      await db.insert(rateLimits).values({
+        key: `chatPerBusiness:${business.id}`,
+        windowStart: windowStart(new Date(), windowSeconds),
+        count: max,
+      });
+      const response = await chat({ publicKey: business.publicKey, message: "hi" });
+      expect(response.status).toBe(429);
+    });
+
+    it("refuses an oversized body with 413 before parsing it", async () => {
+      const response = await chat({ publicKey: business.publicKey, message: "x".repeat(20_000) });
+      expect(response.status).toBe(413);
+      expect(await response.json()).toEqual({ error: "body_too_large" });
     });
   });
 });
