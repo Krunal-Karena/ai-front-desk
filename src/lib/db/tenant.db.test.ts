@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { PUBLIC_KEY_PATTERN } from "@/lib/business/public-key";
-import { DEFAULT_OPENING_HOURS, type BusinessSettings } from "@/lib/business/settings";
+import { DEFAULT_OPENING_HOURS, type BusinessSettingsInput } from "@/lib/business/settings";
 import { db } from "./client";
 import { user } from "./schema";
 import {
@@ -22,7 +22,7 @@ async function createUser(id: string) {
   return id;
 }
 
-function settings(overrides: Partial<BusinessSettings> = {}): BusinessSettings {
+function settings(overrides: Partial<BusinessSettingsInput> = {}): BusinessSettingsInput {
   return {
     name: "Test Business",
     type: "clinic",

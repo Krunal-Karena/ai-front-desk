@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { BUSINESS_TYPES, WEEKDAYS } from "@/lib/business/settings";
 import type { FormValues } from "@/lib/business/settings-form";
+import { DEFAULT_WIDGET_COLOR, MAX_GREETING_CHARS } from "@/lib/widget/appearance";
 import type { SettingsFormState } from "./actions";
 
 const DAY_LABELS = {
@@ -160,6 +161,37 @@ export function BusinessForm({ action, initialValues, timezones, submitLabel }: 
               defaultValue={v("allowedOrigins")}
               className={`${input} font-mono`}
             />
+          </Field>
+        </Section>
+
+        <Section title="Widget" hint="How the chat looks on your website.">
+          <Field label="Brand color" error={errors.widgetColor}>
+            <input
+              type="color"
+              name="widgetColor"
+              defaultValue={v("widgetColor") || DEFAULT_WIDGET_COLOR}
+              className="h-10 w-20 cursor-pointer rounded-md border border-zinc-300 dark:border-zinc-700"
+            />
+          </Field>
+          <Field label="Greeting (optional)" error={errors.widgetGreeting}>
+            <textarea
+              name="widgetGreeting"
+              rows={2}
+              maxLength={MAX_GREETING_CHARS}
+              defaultValue={v("widgetGreeting")}
+              placeholder="Hi! Ask me about our services, prices, opening hours, or booking an appointment."
+              className={input}
+            />
+          </Field>
+          <Field label="Position" error={errors.widgetPosition}>
+            <select
+              name="widgetPosition"
+              defaultValue={v("widgetPosition") || "right"}
+              className={`${input} w-48`}
+            >
+              <option value="right">Bottom right</option>
+              <option value="left">Bottom left</option>
+            </select>
           </Field>
         </Section>
       </div>

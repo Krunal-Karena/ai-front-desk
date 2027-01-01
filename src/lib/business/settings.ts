@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  DEFAULT_WIDGET_COLOR,
+  HEX_COLOR_PATTERN,
+  MAX_GREETING_CHARS,
+  WIDGET_POSITIONS,
+} from "@/lib/widget/appearance";
 
 /**
  * Business settings: one Zod schema used by the dashboard form (server-side
@@ -131,9 +137,32 @@ export const businessSettingsSchema = z.object({
     .array(originSchema)
     .max(20, { error: "At most 20 websites" })
     .transform((origins) => [...new Set(origins)]),
+  // Widget look (see src/lib/widget/appearance.ts). Lowercased so "#FFF000" and "#fff000"
+  // are the same saved value.
+  widgetColor: z
+    .string()
+    .trim()
+    .regex(HEX_COLOR_PATTERN, { error: "Pick a color like #1d4ed8" })
+    .transform((color) => color.toLowerCase()),
+  widgetGreeting: emptyToNull.pipe(
+    z
+      .string()
+      .max(MAX_GREETING_CHARS, { error: `At most ${MAX_GREETING_CHARS} characters` })
+      .nullable(),
+  ),
+  widgetPosition: z.enum(WIDGET_POSITIONS),
 });
 
 export type BusinessSettings = z.output<typeof businessSettingsSchema>;
+
+/**
+ * Settings as the DB helpers accept them (createBusiness, updateOwnedBusiness): the widget
+ * look may be left out, since its columns have defaults, so code that creates businesses
+ * (the demo seed, tests) needn't care about it. The dashboard form always sends all fields.
+ */
+type WidgetKeys = "widgetColor" | "widgetGreeting" | "widgetPosition";
+export type BusinessSettingsInput = Omit<BusinessSettings, WidgetKeys> &
+  Partial<Pick<BusinessSettings, WidgetKeys>>;
 
 // ── HTML form → raw object ───────────────────────────────────────────────────
 
@@ -167,5 +196,8 @@ export function settingsFromFormData(form: FormData): unknown {
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean),
+    widgetColor: text("widgetColor") || DEFAULT_WIDGET_COLOR,
+    widgetGreeting: text("widgetGreeting"),
+    widgetPosition: text("widgetPosition") || "right",
   };
 }

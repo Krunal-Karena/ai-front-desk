@@ -21,6 +21,9 @@ export function settingsToFormValues(settings: BusinessSettings): FormValues {
     handoffEmail: settings.handoffEmail ?? "",
     handoffPhone: settings.handoffPhone ?? "",
     allowedOrigins: settings.allowedOrigins.join("\n"),
+    widgetColor: settings.widgetColor,
+    widgetGreeting: settings.widgetGreeting ?? "",
+    widgetPosition: settings.widgetPosition,
   };
   for (const day of WEEKDAYS) {
     // The form edits one interval per day; extra intervals (lunch breaks) come later.

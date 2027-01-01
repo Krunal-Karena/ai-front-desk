@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { generatePublicKey } from "@/lib/business/public-key";
-import type { BusinessSettings } from "@/lib/business/settings";
+import type { BusinessSettingsInput } from "@/lib/business/settings";
 import { db } from "./client";
 import { businesses, type Business } from "./schema";
 
@@ -70,7 +70,7 @@ export async function listOwnedBusinesses(userId: string) {
  */
 export async function createBusiness(
   userId: string,
-  settings: BusinessSettings,
+  settings: BusinessSettingsInput,
 ): Promise<Business> {
   const [business] = await db
     .insert(businesses)
@@ -88,7 +88,7 @@ export async function createBusiness(
 export async function updateOwnedBusiness(
   userId: string,
   businessId: string,
-  settings: BusinessSettings,
+  settings: BusinessSettingsInput,
 ): Promise<Business | null> {
   if (!isValidBusinessId(businessId)) return null;
 

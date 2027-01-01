@@ -16,6 +16,9 @@ const saved: BusinessSettings = {
   handoffEmail: null,
   handoffPhone: "+1 312 555 0100",
   allowedOrigins: ["https://mapledental.example", "http://localhost:5500"],
+  widgetColor: "#1d4ed8",
+  widgetGreeting: "Welcome!",
+  widgetPosition: "left",
 };
 
 function toFormData(values: Record<string, string>) {

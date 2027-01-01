@@ -16,6 +16,9 @@ const valid = {
   handoffEmail: "front@mapledental.example",
   handoffPhone: "+1 (312) 555-0100",
   allowedOrigins: ["mapledental.example"],
+  widgetColor: "#1D4ED8",
+  widgetGreeting: "Welcome to Maple Dental!",
+  widgetPosition: "right",
 };
 
 describe("normalizeOrigin", () => {
@@ -88,9 +91,19 @@ describe("businessSettingsSchema", () => {
   });
 
   it("turns empty optional fields into null", () => {
-    const parsed = businessSettingsSchema.parse({ ...valid, handoffEmail: "", handoffPhone: " " });
+    const parsed = businessSettingsSchema.parse({
+      ...valid,
+      handoffEmail: "",
+      handoffPhone: " ",
+      widgetGreeting: "  ",
+    });
     expect(parsed.handoffEmail).toBeNull();
     expect(parsed.handoffPhone).toBeNull();
+    expect(parsed.widgetGreeting).toBeNull();
+  });
+
+  it("lowercases the brand color", () => {
+    expect(businessSettingsSchema.parse(valid).widgetColor).toBe("#1d4ed8");
   });
 
   it("dedupes origins after normalizing", () => {
@@ -112,6 +125,11 @@ describe("businessSettingsSchema", () => {
     ["appointmentMinutes", "abc"],
     ["handoffEmail", "not-an-email"],
     ["handoffPhone", "call me"],
+    ["widgetColor", "blue"],
+    ["widgetColor", "#123"],
+    ["widgetColor", "#000000;background:url(x)"],
+    ["widgetGreeting", "x".repeat(301)],
+    ["widgetPosition", "top"],
   ])("rejects invalid %s (%j)", (field, value) => {
     expect(businessSettingsSchema.safeParse({ ...valid, [field]: value }).success).toBe(false);
   });
@@ -148,5 +166,9 @@ describe("settingsFromFormData", () => {
     expect(parsed.openingHours.sat).toEqual([]);
     expect(parsed.allowedOrigins).toEqual(["https://mapledental.example", "http://localhost:5500"]);
     expect(parsed.appointmentMinutes).toBe(45);
+    // Widget fields left out of the form fall back to the defaults.
+    expect(parsed.widgetColor).toBe("#18181b");
+    expect(parsed.widgetGreeting).toBeNull();
+    expect(parsed.widgetPosition).toBe("right");
   });
 });

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { BusinessSettings } from "@/lib/business/settings";
+import type { BusinessSettingsInput } from "@/lib/business/settings";
 import type { FixtureResponse } from "../../test/fixtures/sites/dental-site";
 import { fixtureFetch } from "../../test/fixtures/sites/fixture-fetch";
 
@@ -16,7 +16,7 @@ export const DEMO_START_URL = `${DEMO_ORIGIN}/`;
 export const DEMO_SITE_DIR = join(import.meta.dirname, "../../fixtures/demo-site");
 
 /** Matches the hours, phone and email on the demo website. */
-export const DEMO_BUSINESS: BusinessSettings = {
+export const DEMO_BUSINESS: BusinessSettingsInput = {
   name: "Bright Smile Dental (demo)",
   type: "clinic",
   timezone: "America/Chicago",

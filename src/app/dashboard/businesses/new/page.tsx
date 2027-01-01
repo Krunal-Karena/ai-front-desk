@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/session";
 import { DEFAULT_OPENING_HOURS, TIMEZONES } from "@/lib/business/settings";
 import { settingsToFormValues } from "@/lib/business/settings-form";
+import { DEFAULT_WIDGET_COLOR } from "@/lib/widget/appearance";
 import { createBusinessAction } from "../actions";
 import { BusinessForm } from "../business-form";
 
@@ -17,6 +18,9 @@ const initialValues = settingsToFormValues({
   handoffEmail: null,
   handoffPhone: null,
   allowedOrigins: [],
+  widgetColor: DEFAULT_WIDGET_COLOR,
+  widgetGreeting: null,
+  widgetPosition: "right",
 });
 
 export default function NewBusinessPage() {
