@@ -13,9 +13,17 @@ import { retrieve, type RetrieveResult, type RetrievedChunk } from "@/lib/rag/re
 import { chatTools, type ChatTool, type ToolContext } from "@/lib/tools";
 import { runToolCalls, toLLMTools, type ToolOutcome } from "@/lib/tools/run";
 import { extractCitations } from "./citations";
+import { toStoredToolCall } from "./tool-record";
 import { CHAT } from "./config";
 import { buildChatRequest, groupSources, sourceKey, toCitation, type ChatSource } from "./prompt";
-import type { ChatEvent, DebugChunk, DebugRetrieval, DebugToolCall, DebugUsage } from "./types";
+import type {
+  ChatEvent,
+  DebugChunk,
+  DebugRetrieval,
+  DebugToolCall,
+  DebugUsage,
+  StoredToolCall,
+} from "./types";
 
 /**
  * One chat turn, end to end (RAG):
@@ -66,6 +74,10 @@ export async function* runChatTurn(
   deps: ChatTurnDeps = defaultDeps,
 ): AsyncGenerator<ChatEvent> {
   const { business, conversationId, message } = input;
+  // The whole turn as the visitor waits for it (retrieval, every model call, tools), saved
+  // with the answer for the metrics dashboard.
+  const turnStarted = performance.now();
+  let turnTtftMs: number | null = null;
   yield { type: "start", conversationId };
 
   try {
@@ -79,7 +91,11 @@ export async function* runChatTurn(
 
     // Retrieval uses only the latest message. A follow-up like "and on Saturdays?" retrieves
     // poorly; rewriting it into a standalone question is a later improvement.
-    const retrieval = await deps.retrieve({ businessId: business.id, query: screened.forModel });
+    const retrieval = await deps.retrieve({
+      businessId: business.id,
+      conversationId,
+      query: screened.forModel,
+    });
     const sources = groupSources(retrieval.chunks);
     const citable = sources.map(toCitation);
     yield { type: "sources", sources: citable };
@@ -110,6 +126,7 @@ export async function* runChatTurn(
     // It ends when the model answers without asking for tools, or at the cap.
     const messages = [...request.messages];
     const results: LLMResult[] = [];
+    const toolCalls: StoredToolCall[] = [];
     let text = "";
     // The gentle "please don't share that here" is ours, not the model's: same words every
     // time, and shown even if the model call fails. The answer follows on a new paragraph.
@@ -134,6 +151,7 @@ export async function* runChatTurn(
           }
           roundHasText = true;
           ttftMs ??= Math.round(performance.now() - started);
+          turnTtftMs ??= Math.round(performance.now() - turnStarted);
           yield { type: "delta", text: event.text };
           text += event.text;
         }
@@ -168,6 +186,7 @@ export async function* runChatTurn(
           state: outcome.status === "ok" ? "done" : "failed",
         };
         if (input.debug) yield { type: "debug_tool", tool: debugTool(outcome) };
+        toolCalls.push(toStoredToolCall(outcome));
       }
       // The model's message goes back unchanged (with its tool calls and any thinking),
       // followed by every result in one message, matched to the calls by id.
@@ -195,6 +214,9 @@ export async function* runChatTurn(
       citations,
       stopReason: result.stopReason,
       model: result.model,
+      toolCalls,
+      ttftMs: turnTtftMs,
+      latencyMs: Math.round(performance.now() - turnStarted),
     });
     yield { type: "done", messageId, citations, stopReason: result.stopReason };
   } catch (error) {

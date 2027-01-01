@@ -196,6 +196,9 @@ describe("runChatTurn", () => {
       model: "fake-model",
       inputTokens: 100,
     });
+    // The question's embedding is linked too, so the conversation's cost is complete.
+    const embeddings = await db.select().from(llmCalls).where(eq(llmCalls.kind, "embedding"));
+    expect(embeddings.map((call) => call.conversationId)).toEqual([conversation.id]);
   });
 
   it("sends earlier turns as history, without their old citation markers", async () => {
@@ -372,6 +375,20 @@ describe("runChatTurn tool loop", () => {
 
     expect(await saved(conversation.id)).toBe("Let me check.\n\nA cleaning is $120.");
     expect(await db.select().from(llmCalls).where(eq(llmCalls.kind, "chat"))).toHaveLength(2);
+
+    // For the transcript view: the tool call and the turn's timing are kept on the answer.
+    const answer = (await transcript(conversation.id)).at(-1)!;
+    expect(answer.toolCalls).toEqual([
+      {
+        name: "lookup_price",
+        status: "ok",
+        ms: expect.any(Number),
+        input: { service: "cleaning" },
+        output: { service: "cleaning", price: 120 },
+      },
+    ]);
+    expect(answer.ttftMs).toEqual(expect.any(Number));
+    expect(answer.latencyMs).toBeGreaterThanOrEqual(answer.ttftMs!);
   });
 
   it("returns parallel results together, and failures as error results", async () => {

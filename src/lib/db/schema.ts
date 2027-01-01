@@ -16,7 +16,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { BUSINESS_TYPES, DEFAULT_OPENING_HOURS, type OpeningHours } from "../business/settings";
-import { MESSAGE_ROLES, type Citation } from "../chat/types";
+import { MESSAGE_ROLES, type Citation, type StoredToolCall } from "../chat/types";
 import { EMBEDDING_DIMENSIONS } from "../embeddings/models";
 import type { CrawlState } from "../ingestion/crawl";
 import { INGESTION_STATUSES } from "../ingestion/status";
@@ -309,9 +309,22 @@ export const messages = pgTable(
     // Assistant messages only: why the model stopped and which model answered.
     stopReason: text("stop_reason"),
     model: text("model"),
+    // Assistant messages only: the tools this answer used (for the transcript view).
+    toolCalls: jsonb("tool_calls")
+      .$type<StoredToolCall[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // Assistant messages only: the turn as the visitor felt it, in ms. Time to the first
+    // word on screen, and until the answer was complete (all model calls and tools).
+    ttftMs: integer("ttft_ms"),
+    latencyMs: integer("latency_ms"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("messages_conversation_id_idx").on(table.conversationId, table.createdAt)],
+  (table) => [
+    index("messages_conversation_id_idx").on(table.conversationId, table.createdAt),
+    // Metrics read "this business's messages over a time range".
+    index("messages_business_id_created_at_idx").on(table.businessId, table.createdAt),
+  ],
 );
 
 export type MessageRow = typeof messages.$inferSelect;

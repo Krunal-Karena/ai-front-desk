@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PUBLIC_KEY_PATTERN } from "@/lib/business/public-key";
-import type { Citation, MessageRole } from "@/lib/chat/types";
+import type { Citation, MessageRole, StoredToolCall } from "@/lib/chat/types";
 import { db } from "./client";
 import {
   businesses,
@@ -60,6 +60,9 @@ export type NewChatMessage = {
   citations?: Citation[];
   stopReason?: string | null;
   model?: string | null;
+  toolCalls?: StoredToolCall[];
+  ttftMs?: number | null;
+  latencyMs?: number | null;
 };
 
 /** Appends a message and marks the conversation as active now. Returns the message id. */

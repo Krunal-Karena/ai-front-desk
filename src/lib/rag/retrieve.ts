@@ -27,6 +27,8 @@ export type RetrievedChunk = Omit<ChunkMatch, "distance"> & {
 
 export type RetrieveInput = {
   businessId: string;
+  /** Links the question's embedding cost to a chat, when there is one. */
+  conversationId?: string | null;
   query: string;
   /** How many nearest chunks to consider. Default RETRIEVAL.defaultK, max RETRIEVAL.maxK. */
   k?: number;
@@ -64,7 +66,10 @@ export async function retrieve(
   }
   const minScore = input.minScore ?? RETRIEVAL.minScore;
 
-  const embedder = withEmbeddingLogging(deps.embedder(), { businessId: input.businessId });
+  const embedder = withEmbeddingLogging(deps.embedder(), {
+    businessId: input.businessId,
+    conversationId: input.conversationId ?? null,
+  });
   const { vectors, usage } = await embedder.embed([query]);
   const vector = vectors[0];
   if (!vector) throw new Error("Embedding provider returned no vector for the query");

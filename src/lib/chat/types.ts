@@ -19,6 +19,19 @@ export type Citation = {
   url: string | null;
 };
 
+/**
+ * A tool call as saved on the assistant message, for the owner's transcript view.
+ * Strings are redacted before saving (see src/lib/chat/tool-record.ts).
+ */
+export type StoredToolCall = {
+  name: string;
+  /** "ok", or why it didn't run / failed (unknown_tool, invalid_input, failed). */
+  status: string;
+  ms: number;
+  input: unknown;
+  output: unknown;
+};
+
 /** A retrieved chunk as the playground's debug panel shows it. */
 export type DebugChunk = {
   /** The source number it was given in the prompt; null if it scored below the threshold. */
