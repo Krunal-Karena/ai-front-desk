@@ -19,7 +19,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["src/**/*.test.ts", "evals/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "evals/**/*.test.ts", "widget/**/*.test.ts"],
           exclude: ["src/**/*.db.test.ts"],
         },
       },

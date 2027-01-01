@@ -1,0 +1,37 @@
+<!doctype html>
+<!--
+  A plain "business website" for trying the widget locally.
+  1. Put a business's public key in data-key below (Dashboard → business → Settings).
+  2. Add http://localhost:5500 to that business's "Allowed websites".
+  3. pnpm dev, then in another terminal: npx serve widget -l 5500
+  4. Open http://localhost:5500/test.html and click the chat button.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maple Street Dental (widget test page)</title>
+    <style>
+      body {
+        font-family: Georgia, serif;
+        max-width: 40rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+      }
+      button {
+        font-size: 2rem;
+      } /* a host style the widget must not inherit */
+    </style>
+  </head>
+  <body>
+    <h1>Maple Street Dental</h1>
+    <p>Family dentistry in Chicago. Questions? Use the chat in the corner.</p>
+    <p><a href="test.html?page=2">Another page</a> (the chat should stay open).</p>
+
+    <script
+      src="http://localhost:3000/widget.js"
+      data-key="pk_REPLACE_WITH_YOUR_KEY0"
+      async
+    ></script>
+  </body>
+</html>

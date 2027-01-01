@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built output of widget/ (minified).
+    "public/widget.js",
   ]),
 ]);
 

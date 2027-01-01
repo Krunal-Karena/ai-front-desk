@@ -13,6 +13,9 @@
 # testing
 /coverage
 
+# built from widget/ by `pnpm build:widget`
+/public/widget.js
+
 # next.js
 /.next/
 /out/
