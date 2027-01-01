@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChatComposer, ChatMessages } from "@/components/chat/chat-ui";
 import { useChat } from "@/components/chat/use-chat";
 import type { DebugRetrieval, DebugToolCall, DebugUsage } from "@/lib/chat/types";
+import { formatMs, formatUsd } from "@/lib/metrics/format";
 
 /**
  * The owner's test chat: the same chat as the widget (useChat + the shared chat UI), with
@@ -187,14 +188,4 @@ function DebugPanel({
       </div>
     </details>
   );
-}
-
-function formatUsd(usd: number | null): string {
-  if (usd === null) return "cost unknown";
-  return `$${usd < 0.01 ? usd.toFixed(5) : usd.toFixed(3)}`;
-}
-
-function formatMs(ms: number | null): string {
-  if (ms === null) return "n/a";
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }

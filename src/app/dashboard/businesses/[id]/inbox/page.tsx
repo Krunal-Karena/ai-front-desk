@@ -7,6 +7,7 @@ import { listHandoffs } from "@/lib/db/conversations";
 import { listLeads } from "@/lib/db/leads";
 import type { Appointment, Business, Lead } from "@/lib/db/schema";
 import { requireOwnedBusiness } from "@/lib/db/tenant";
+import { formatWhen } from "@/lib/metrics/format";
 import { BusinessTabs } from "../business-tabs";
 
 export const metadata: Metadata = { title: "Inbox · AI Front Desk" };
@@ -55,7 +56,13 @@ async function Inbox(props: { params: Promise<{ id: string }> }) {
             </Line>
             <p className="text-sm">{handoff.reason}</p>
             <Muted>
-              Chat {shortId(handoff.conversationId)} · last active {when(handoff.lastActivityAt)}
+              <Link
+                href={`/dashboard/businesses/${business.id}/conversations/${handoff.conversationId}`}
+                className="underline hover:no-underline"
+              >
+                Chat {shortId(handoff.conversationId)}
+              </Link>{" "}
+              · last active {when(handoff.lastActivityAt)}
               {!handoff.leadName && " · no contact details left"}
             </Muted>
           </Card>
@@ -173,16 +180,4 @@ function Muted({ children }: { children: ReactNode }) {
 /** The same short reference the visitor was given (first 8 characters of the id). */
 function shortId(id: string): string {
   return id.slice(0, 8).toUpperCase();
-}
-
-/** "Mon, Jan 4, 10:00 AM" at the business. */
-function formatWhen(date: Date, timezone: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
 }
