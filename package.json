@@ -19,6 +19,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "seed:demo": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/seed-demo.ts",
+    "eval": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/chat.ts",
     "eval:retrieval": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/retrieval.ts",
     "llm:smoke": "tsx --tsconfig evals/tsconfig.json --env-file-if-exists=.env evals/llm-smoke.ts",
     "test:unit": "vitest run --project unit",
