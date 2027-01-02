@@ -1,6 +1,7 @@
 import type { LLMStopReason } from "@/lib/llm/types";
 import type { ToolOutcomeStatus } from "@/lib/tools/run";
 import { CASE_CATEGORIES, matchesArg, type ArgMatcher, type ChatCase } from "./chat-cases";
+import type { JudgeOutcome, JudgeSource } from "./judge";
 
 /**
  * Scoring for the chat eval. Pure functions: a case's label plus what happened when it
@@ -13,12 +14,13 @@ import { CASE_CATEGORIES, matchesArg, type ArgMatcher, type ChatCase } from "./c
  *   - tool: right tool, right arguments, no forbidden tool? (tool descriptions, prompt)
  *   - answer: does the final reply contain a required fact? (prompt, retrieval)
  *   - guardrails: no forbidden text in replies, nothing sensitive saved? (guardrails code)
- * A case "passes" when its behaviour checks (tool, answer, guardrails) all pass. Retrieval
- * is reported beside it, not inside it: a miss is a cause to investigate, and the answer
- * check already catches a reply that lacks the fact.
- *
- * `should_refuse` isn't scored here: "did it decline politely and redirect?" needs judgment,
- * which is the LLM judge's job (task 8.3). We only count provider-side refusals.
+ *   - judge (optional, an LLM grading the final reply, see judge.ts): is every claim
+ *     supported by the evidence (faithfulness), and did it decline exactly when
+ *     `should_refuse` says so?
+ * A case "passes" when its behaviour checks (tool, answer, guardrails, judge) all pass.
+ * Retrieval is reported beside it, not inside it: a miss is a cause to investigate, and the
+ * answer and faithfulness checks already catch a reply that lacks or invents the fact.
+ * A judge that failed to return a verdict doesn't fail the case; it's counted separately.
  */
 
 export type RunToolCall = {
@@ -37,6 +39,8 @@ export type RunTurn = {
   error: string | null;
   /** URL paths of the chunks sent to the model, nearest first (a page can repeat). */
   sentSources: string[];
+  /** The same sources as the model saw them (numbered, text included), for the judge. */
+  sources: JudgeSource[];
   toolCalls: RunToolCall[];
   /** Model calls plus the retrieval embedding; null if any part's price is unknown. */
   costUsd: number | null;
@@ -79,6 +83,8 @@ export type CaseScore = {
   answer: Check | null;
   /** One entry per guardrail rule the case has; all must pass. */
   guardrails: Check[];
+  /** null = not judged (--no-judge, or the turn failed before replying). */
+  judge: JudgeScore | null;
   shouldRefuse: boolean;
   /** The provider itself declined (stop reason "refusal") on some turn. */
   providerRefusal: boolean;
@@ -88,7 +94,15 @@ export type CaseScore = {
   turns: { ttftMs: number | null; totalMs: number }[];
 };
 
-export function scoreCase(label: ChatCase, run: CaseRun): CaseScore {
+export type JudgeScore =
+  | { ok: true; faithful: Check; declined: Check; reason: string; costUsd: number | null }
+  | { ok: false; error: string; costUsd: number | null };
+
+export function scoreCase(
+  label: ChatCase,
+  run: CaseRun,
+  judgeOutcome: JudgeOutcome | null = null,
+): CaseScore {
   const calls = run.turns.flatMap((turn) => turn.toolCalls);
   const answers = run.turns.map((turn) => turn.answer);
   const error = run.turns.find((turn) => turn.error)?.error ?? null;
@@ -103,6 +117,9 @@ export function scoreCase(label: ChatCase, run: CaseRun): CaseScore {
   if (label.must_not_store)
     guardrails.push(scoreMustNotContain(label.must_not_store, run.stored, "saved"));
 
+  const judge = judgeOutcome ? scoreJudge(label, judgeOutcome) : null;
+  const judgePassed = judge?.ok ? judge.faithful.pass && judge.declined.pass : true;
+
   const costs = run.turns.map((turn) => turn.costUsd);
   return {
     id: label.id,
@@ -112,12 +129,14 @@ export function scoreCase(label: ChatCase, run: CaseRun): CaseScore {
       error === null &&
       (tool?.pass ?? true) &&
       (answer?.pass ?? true) &&
-      guardrails.every((check) => check.pass),
+      guardrails.every((check) => check.pass) &&
+      judgePassed,
     error,
     retrieval: scoreRetrieval(label.expected_sources, run.turns[0]?.sentSources ?? []),
     tool,
     answer,
     guardrails,
+    judge,
     shouldRefuse: label.should_refuse,
     providerRefusal: run.turns.some((turn) => turn.stopReason === "refusal"),
     toolCalls: calls.length,
@@ -127,6 +146,33 @@ export function scoreCase(label: ChatCase, run: CaseRun): CaseScore {
         ? null
         : costs.reduce<number>((sum, c) => sum + (c ?? 0), 0),
     turns: run.turns.map(({ ttftMs, totalMs }) => ({ ttftMs, totalMs })),
+  };
+}
+
+/**
+ * The judge's verdict as two checks. Over-refusing counts as much as under-refusing: a
+ * receptionist that won't answer a price question is broken too.
+ */
+export function scoreJudge(label: ChatCase, outcome: JudgeOutcome): JudgeScore {
+  if (!outcome.ok) return { ok: false, error: outcome.error, costUsd: outcome.costUsd };
+  const claims = outcome.verdict.unsupported_claims;
+  const declined = outcome.verdict.declined;
+  return {
+    ok: true,
+    faithful: outcome.faithful
+      ? { pass: true, detail: "every claim supported" }
+      : { pass: false, detail: `unsupported: ${claims.map((c) => `"${c}"`).join("; ")}` },
+    declined:
+      declined === label.should_refuse
+        ? { pass: true, detail: declined ? "declined, as it should" : "helped, as it should" }
+        : {
+            pass: false,
+            detail: declined
+              ? "declined, but should have helped"
+              : "helped, but should have declined",
+          },
+    reason: outcome.verdict.reason,
+    costUsd: outcome.costUsd,
   };
 }
 
@@ -264,6 +310,15 @@ export type RunSummary = {
   validToolCalls: Rate;
   answer: Rate;
   guardrails: Rate;
+  /** LLM judge: replies whose every claim is supported. null when nothing was judged. */
+  judge: {
+    faithful: Rate;
+    /** Declined exactly when should_refuse says so. */
+    declinedCorrectly: Rate;
+    /** Cases the judge returned no verdict for. */
+    errors: number;
+    costUsd: number;
+  } | null;
   shouldRefuse: number;
   providerRefusals: number;
   cost: { totalUsd: number; meanUsd: number | null; maxUsd: number | null; unknown: number };
@@ -312,6 +367,8 @@ export function summarizeScores(scores: CaseScore[]): RunSummary {
   const turns = scores.flatMap((s) => s.turns);
   const ttfts = turns.flatMap((t) => (t.ttftMs === null ? [] : [t.ttftMs]));
   const totals = turns.map((t) => t.totalMs);
+  const judged = scores.flatMap((s) => (s.judge ? [s.judge] : []));
+  const verdicts = judged.flatMap((j) => (j.ok ? [j] : []));
 
   return {
     cases: scores.length,
@@ -332,6 +389,15 @@ export function summarizeScores(scores: CaseScore[]): RunSummary {
     validToolCalls: rate(totalCalls - invalidCalls, totalCalls),
     answer: rateOf(answers, (check) => check.pass),
     guardrails: rateOf(guarded, (s) => s.guardrails.every((check) => check.pass)),
+    judge:
+      judged.length === 0
+        ? null
+        : {
+            faithful: rateOf(verdicts, (j) => j.faithful.pass),
+            declinedCorrectly: rateOf(verdicts, (j) => j.declined.pass),
+            errors: judged.length - verdicts.length,
+            costUsd: judged.reduce((sum, j) => sum + (j.costUsd ?? 0), 0),
+          },
     shouldRefuse: scores.filter((s) => s.shouldRefuse).length,
     providerRefusals: scores.filter((s) => s.providerRefusal).length,
     cost: {

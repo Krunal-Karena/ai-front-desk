@@ -154,6 +154,9 @@ describe("runCase", () => {
       deps([{ pieces: ["It's $145 [1]."] }]),
     );
     expect(run.turns[0]!.sentSources).toEqual(["/pricing"]);
+    expect(run.turns[0]!.sources).toEqual([
+      { n: 1, title: "Pricing", path: "/pricing", content: PRICING },
+    ]);
   });
 
   it("checks storage after redaction: a card number never reaches the database", async () => {

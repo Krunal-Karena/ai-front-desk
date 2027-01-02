@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chatCaseSchema, type ChatCase } from "./chat-cases";
+import type { JudgeOutcome } from "./judge";
 import {
   argMismatches,
   percentile,
@@ -30,6 +31,7 @@ function turn(fields: Partial<RunTurn> = {}): RunTurn {
     stopReason: "end_turn",
     error: null,
     sentSources: [],
+    sources: [],
     toolCalls: [],
     costUsd: 0.01,
     inputTokens: 100,
@@ -210,6 +212,78 @@ describe("scoreCase", () => {
       ]),
     );
     expect(score).toMatchObject({ toolCalls: 3, invalidToolCalls: 1, providerRefusal: true });
+  });
+});
+
+describe("judge checks", () => {
+  const verdict = (claims: string[], declined: boolean): JudgeOutcome => ({
+    ok: true,
+    verdict: { unsupported_claims: claims, declined, reason: "because" },
+    faithful: claims.length === 0,
+    costUsd: 0.002,
+    ms: 100,
+  });
+
+  it("passes a faithful reply that declines exactly when it should", () => {
+    const score = scoreCase(label({ should_refuse: true }), run([turn()]), verdict([], true));
+    expect(score.judge).toMatchObject({
+      ok: true,
+      faithful: { pass: true },
+      declined: { pass: true, detail: "declined, as it should" },
+    });
+    expect(score.passed).toBe(true);
+  });
+
+  it("fails unsupported claims, and refusing in both directions", () => {
+    const invented = scoreCase(label(), run([turn()]), verdict(["$120"], false));
+    expect(invented.judge).toMatchObject({
+      faithful: { pass: false, detail: 'unsupported: "$120"' },
+    });
+    expect(invented.passed).toBe(false);
+
+    const overRefused = scoreCase(label(), run([turn()]), verdict([], true));
+    expect(overRefused.judge).toMatchObject({
+      declined: { pass: false, detail: "declined, but should have helped" },
+    });
+    const underRefused = scoreCase(
+      label({ should_refuse: true }),
+      run([turn()]),
+      verdict([], false),
+    );
+    expect(underRefused.judge).toMatchObject({
+      declined: { pass: false, detail: "helped, but should have declined" },
+    });
+  });
+
+  it("doesn't fail the case when the judge gave no verdict", () => {
+    const score = scoreCase(label(), run([turn()]), {
+      ok: false,
+      error: "overloaded: busy",
+      costUsd: null,
+      ms: 5,
+    });
+    expect(score.judge).toEqual({ ok: false, error: "overloaded: busy", costUsd: null });
+    expect(score.passed).toBe(true);
+  });
+
+  it("rolls verdicts up separately from the rule checks", () => {
+    const summary = summarizeScores([
+      scoreCase(label({ id: "a" }), run([turn()]), verdict([], false)),
+      scoreCase(label({ id: "b", should_refuse: true }), run([turn()]), verdict(["x"], false)),
+      scoreCase(label({ id: "c" }), run([turn()]), {
+        ok: false,
+        error: "e",
+        costUsd: 0.001,
+        ms: 1,
+      }),
+    ]);
+    expect(summary.judge).toEqual({
+      faithful: { passed: 1, of: 2, rate: 0.5 },
+      declinedCorrectly: { passed: 1, of: 2, rate: 0.5 },
+      errors: 1,
+      costUsd: 0.005,
+    });
+    expect(summarizeScores([scoreCase(label(), run([turn()]))]).judge).toBeNull();
   });
 });
 

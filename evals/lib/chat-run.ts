@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { runChatTurn, type ChatTurnDeps } from "@/lib/chat/turn";
+import type { DebugChunk } from "@/lib/chat/types";
 import { db } from "@/lib/db/client";
 import { startConversation } from "@/lib/db/conversations";
 import { appointments, conversations, leads, messages, type Business } from "@/lib/db/schema";
@@ -9,6 +10,7 @@ import { retrieve } from "@/lib/rag/retrieve";
 import { chatTools } from "@/lib/tools";
 import { DEFAULT_CASE_NOW, type ChatCase } from "./chat-cases";
 import type { CaseRun, RunTurn } from "./chat-score";
+import type { JudgeSource } from "./judge";
 
 /**
  * Plays one eval case through the real chat orchestrator (runChatTurn), the same code the
@@ -77,6 +79,7 @@ async function playTurn(
     stopReason: null,
     error: null,
     sentSources: [],
+    sources: [],
     toolCalls: [],
     costUsd: null,
     inputTokens: 0,
@@ -99,7 +102,8 @@ async function playTurn(
         embeddingCostUsd = event.retrieval.embeddingCostUsd;
         turn.sentSources = event.retrieval.chunks
           .filter((chunk) => chunk.n !== null)
-          .map((chunk) => (chunk.url ? new URL(chunk.url).pathname : `(${chunk.title})`));
+          .map((chunk) => pathOf(chunk.url, chunk.title));
+        turn.sources = groupSent(event.retrieval.chunks);
         break;
       case "debug_tool":
         turn.toolCalls.push({
@@ -126,6 +130,31 @@ async function playTurn(
   }
   turn.totalMs = Math.round(performance.now() - started);
   return turn;
+}
+
+function pathOf(url: string | null, title: string): string {
+  return url ? new URL(url).pathname : `(${title})`;
+}
+
+/**
+ * The sources as the model saw them: one numbered source per page, its chunks joined (the
+ * prompt groups them the same way). The judge checks the reply against exactly this.
+ */
+function groupSent(chunks: DebugChunk[]): JudgeSource[] {
+  const byNumber = new Map<number, JudgeSource>();
+  for (const chunk of chunks) {
+    if (chunk.n === null) continue;
+    const source = byNumber.get(chunk.n);
+    if (source) source.content += `\n\n${chunk.content}`;
+    else
+      byNumber.set(chunk.n, {
+        n: chunk.n,
+        title: chunk.title,
+        path: pathOf(chunk.url, chunk.title),
+        content: chunk.content,
+      });
+  }
+  return [...byNumber.values()].sort((a, b) => a.n - b.n);
 }
 
 /**

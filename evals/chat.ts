@@ -10,6 +10,10 @@
  *   pnpm eval --category booking   # one category
  *   pnpm eval --case faq-medicaid  # one case
  *   pnpm eval --keep               # keep the conversations to read them in the dashboard
+ *   pnpm eval --no-judge           # skip the LLM judge (faithfulness, declines): cheaper
+ *   pnpm eval --judge-model claude-sonnet-5-6 --judge-effort low
+ *
+ * Check the judge against hand labels first: `pnpm eval:judge`.
  *
  * Writes a markdown report and the raw results (JSON) to evals/reports/.
  */
@@ -28,6 +32,8 @@ import { formatChatReport } from "./lib/chat-report";
 import { runCase } from "./lib/chat-run";
 import { scoreCase, summarizeScores, type CaseRun, type CaseScore } from "./lib/chat-score";
 import { DEMO_START_URL } from "./lib/demo-site";
+import { judgeReply, toJudgeInput, type JudgeOutcome } from "./lib/judge";
+import { pickJudge } from "./lib/pick-judge";
 import { pickEmbedder } from "./lib/embedder";
 
 const DATASET = join(import.meta.dirname, "datasets/chat.jsonl");
@@ -41,11 +47,17 @@ async function main() {
   const embedder = pickEmbedder(fake);
   const llm = pickLLM(fake);
   const business = await findDemoBusiness(fake);
+  const judge = hasFlag("--no-judge") ? null : pickJudge(fake);
 
   console.log(`Running ${cases.length} cases (${filter}) with ${llm.model}…\n`);
   const startedAt = new Date();
   const started = performance.now();
-  const results: { label: ChatCase; run: CaseRun; score: CaseScore }[] = [];
+  const results: {
+    label: ChatCase;
+    run: CaseRun;
+    verdict: JudgeOutcome | null;
+    score: CaseScore;
+  }[] = [];
 
   // One case at a time: simpler to follow, gentle on rate limits, and latency numbers
   // aren't skewed by the cases competing with each other.
@@ -56,8 +68,11 @@ async function main() {
       minScore: fake ? FAKE_MIN_SCORE : undefined,
       keep: hasFlag("--keep"),
     });
-    const score = scoreCase(label, run);
-    results.push({ label, run, score });
+    // The judge grades the final reply against the evidence the receptionist had.
+    const judgeInput = judge ? toJudgeInput(business, run) : null;
+    const verdict = judge && judgeInput ? await judgeReply(judge, judgeInput) : null;
+    const score = scoreCase(label, run, verdict);
+    results.push({ label, run, verdict, score });
     const slowest = Math.max(0, ...run.turns.map((turn) => turn.totalMs));
     console.log(
       `[${index + 1}/${cases.length}] ${score.passed ? "✅" : "❌"} ${label.id}` +
@@ -75,6 +90,7 @@ async function main() {
       effort: env.LLM_EFFORT,
       embeddingModel: embedder.model,
       fake,
+      judgeModel: judge?.model ?? null,
       filter,
     },
     summary,
