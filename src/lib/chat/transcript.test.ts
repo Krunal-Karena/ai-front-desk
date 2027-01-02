@@ -66,7 +66,7 @@ describe("chat transcript", () => {
   });
 
   it("collects tool debug details in order", () => {
-    const tool = { name: "x", input: {}, output: 1, isError: false, ms: 3 };
+    const tool = { name: "x", input: {}, output: 1, isError: false, status: "ok" as const, ms: 3 };
     const state = play([
       { type: "debug_tool", tool: { ...tool, callId: "t1" } },
       { type: "debug_tool", tool: { ...tool, callId: "t2" } },

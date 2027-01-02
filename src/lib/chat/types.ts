@@ -1,4 +1,5 @@
 import type { LLMStopReason } from "../llm/types";
+import type { ToolOutcomeStatus } from "../tools/run";
 
 /**
  * Shared chat types. Pure module (no server code): the DB schema, the API route and the
@@ -82,6 +83,8 @@ export type DebugToolCall = {
   input: unknown;
   output: unknown;
   isError: boolean;
+  /** Why it's an error: the model's input was invalid, or the tool itself said no. */
+  status: ToolOutcomeStatus;
   ms: number;
 };
 

@@ -10,7 +10,15 @@ const EVENTS: ChatEvent[] = [
   { type: "tool_status", callId: "t1", label: "Checking availability…", state: "done" },
   {
     type: "debug_tool",
-    tool: { callId: "t1", name: "check", input: { day: "mon" }, output: [], isError: false, ms: 4 },
+    tool: {
+      callId: "t1",
+      name: "check",
+      input: { day: "mon" },
+      output: [],
+      isError: false,
+      status: "ok",
+      ms: 4,
+    },
   },
   { type: "delta", text: "Cleaning is $120 [1].\nAsk away!" },
   { type: "done", messageId: "m1", citations: [], stopReason: "end_turn" },

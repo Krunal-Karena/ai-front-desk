@@ -281,6 +281,7 @@ function debugTool(outcome: ToolOutcome): DebugToolCall {
     input: outcome.call.input,
     output: outcome.output,
     isError: outcome.status !== "ok",
+    status: outcome.status,
     ms: outcome.ms,
   };
 }

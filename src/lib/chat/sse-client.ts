@@ -85,6 +85,7 @@ export const chatEventSchema: z.ZodType<ChatEvent> = z.discriminatedUnion("type"
       input: z.unknown(),
       output: z.unknown(),
       isError: z.boolean(),
+      status: z.enum(["ok", "unknown_tool", "invalid_input", "failed"]),
       ms: z.number(),
     }),
   }),

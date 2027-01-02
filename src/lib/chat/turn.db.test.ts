@@ -463,6 +463,7 @@ describe("runChatTurn tool loop", () => {
         input: { service: "cleaning" },
         output: { service: "cleaning", price: 120 },
         isError: false,
+        status: "ok",
         ms: expect.any(Number),
       },
     });
