@@ -166,6 +166,20 @@ describe("createAnthropicProvider", () => {
     expect(sent?.body).not.toHaveProperty("tools");
   });
 
+  it("asks for structured output only when the request has a response schema", async () => {
+    reply = textReply('{"ok":true}');
+    await collect(provider().stream({ ...request, responseSchema: z.object({ ok: z.boolean() }) }));
+
+    expect(requests[0]?.body).toMatchObject({
+      output_config: {
+        effort: "low",
+        format: { type: "json_schema", schema: { type: "object", required: ["ok"] } },
+      },
+    });
+    expect(done(await collect(provider().stream(request)))).toBeDefined();
+    expect(requests[1]?.body.output_config).toEqual({ effort: "low" });
+  });
+
   it("streams text deltas, then a done result with usage, cost and timing", async () => {
     reply = textReply("We open ", "at 9am.");
     const events = await collect(provider().stream(request));

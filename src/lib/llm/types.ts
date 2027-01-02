@@ -63,6 +63,12 @@ export type LLMRequest = {
   system: { stable: string; dynamic?: string };
   messages: LLMMessage[];
   tools?: LLMTool[];
+  /**
+   * Structured output: constrain the reply's text to JSON matching this schema (e.g. an
+   * eval judge's verdict). Read it with parseStructured(), which still validates with Zod:
+   * a provider's constraint isn't a guarantee we rely on.
+   */
+  responseSchema?: z.ZodType;
   /** Cap on generated tokens (thinking included). Default LLM_DEFAULTS.maxTokens. */
   maxTokens?: number;
   /** Cancels the request, e.g. when the visitor closes the chat. */

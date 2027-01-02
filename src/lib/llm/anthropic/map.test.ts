@@ -9,6 +9,7 @@ import {
   mapStopReason,
   replayableBlocks,
   toAnthropicMessages,
+  toAnthropicOutputFormat,
   toAnthropicSystem,
   toAnthropicTools,
   toAssistantParts,
@@ -65,6 +66,22 @@ describe("toAnthropicSystem", () => {
       { type: "text", text: "sources" },
     ]);
     expect(toAnthropicSystem({ stable: "rules" })).toHaveLength(1);
+  });
+});
+
+describe("toAnthropicOutputFormat", () => {
+  it("turns a Zod schema into a json_schema output format", () => {
+    const format = toAnthropicOutputFormat(
+      z.strictObject({ verdict: z.enum(["yes", "no"]), reason: z.string().max(200) }),
+    );
+    expect(format.type).toBe("json_schema");
+    expect(format.schema).toMatchObject({
+      type: "object",
+      additionalProperties: false,
+      required: ["verdict", "reason"],
+      properties: { verdict: { enum: ["yes", "no"] } },
+    });
+    expect(JSON.stringify(format.schema)).not.toContain('"maxLength"');
   });
 });
 

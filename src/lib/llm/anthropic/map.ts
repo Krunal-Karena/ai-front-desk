@@ -2,6 +2,7 @@ import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema
 import type {
   BetaContentBlock,
   BetaContentBlockParam,
+  BetaJSONOutputFormat,
   BetaMessage,
   BetaMessageParam,
   BetaStopReason,
@@ -67,6 +68,18 @@ export function toAnthropicTools(tools: LLMTool[]): BetaTool[] {
       z.toJSONSchema(tool.inputSchema, { io: "input" }),
     ) as BetaTool.InputSchema,
   }));
+}
+
+/**
+ * Structured output as Claude takes it (`output_config.format`). Same conversion as tool
+ * schemas: the API constrains generation to a subset of JSON Schema, so unsupported rules
+ * move into descriptions and our Zod parse re-checks them.
+ */
+export function toAnthropicOutputFormat(schema: z.ZodType): BetaJSONOutputFormat {
+  return {
+    type: "json_schema",
+    schema: transformJSONSchema(z.toJSONSchema(schema, { io: "input" })),
+  };
 }
 
 export function toAnthropicMessages(messages: LLMMessage[]): BetaMessageParam[] {

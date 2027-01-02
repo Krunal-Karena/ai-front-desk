@@ -6,6 +6,7 @@ import { LLMError, type LLMProvider, type LLMRequest, type LLMStreamEvent } from
 import {
   PROVIDER,
   toAnthropicMessages,
+  toAnthropicOutputFormat,
   toAnthropicSystem,
   toAnthropicTools,
   toLLMResult,
@@ -22,6 +23,8 @@ import {
  *   to use one and `strict` tools keep the input schema-valid.
  * - Refusal fallbacks: if a safety check declines, the API retries on a fallback model
  *   it picks per refusal category ("default"), inside the same request and stream.
+ * - Structured output (`responseSchema`) via `output_config.format`; a reply that breaks
+ *   the schema stops with schema_enforcement_failed, mapped to "invalid_output".
  * - No assistant prefill (the model rejects it) and no temperature (removed).
  */
 
@@ -55,7 +58,12 @@ export function createAnthropicProvider(options: AnthropicProviderOptions): LLMP
       system: toAnthropicSystem(request.system),
       messages: toAnthropicMessages(request.messages),
       thinking: { type: "adaptive" },
-      output_config: { effort: options.effort },
+      output_config: {
+        effort: options.effort,
+        ...(request.responseSchema && {
+          format: toAnthropicOutputFormat(request.responseSchema),
+        }),
+      },
       betas: [FALLBACK_BETA],
       fallbacks: "default",
       stream: true,
