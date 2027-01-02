@@ -20,7 +20,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.test.ts", "evals/**/*.test.ts", "widget/**/*.test.ts"],
-          exclude: ["src/**/*.db.test.ts"],
+          exclude: ["src/**/*.db.test.ts", "evals/**/*.db.test.ts"],
         },
       },
       {
@@ -28,7 +28,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "db",
-          include: ["src/**/*.db.test.ts"],
+          include: ["src/**/*.db.test.ts", "evals/**/*.db.test.ts"],
           globalSetup: ["./test/db-global-setup.ts"],
           env: testEnv,
           // Files share one database, so run them one at a time.
