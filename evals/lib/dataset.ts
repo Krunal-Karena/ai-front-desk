@@ -18,17 +18,34 @@ export const retrievalCaseSchema = z.object({
 
 export type RetrievalCase = z.infer<typeof retrievalCaseSchema>;
 
-/** Reads a JSONL file (one JSON object per line); fails loudly on a bad line or duplicate ID. */
+/** Reads the retrieval dataset. */
 export function loadRetrievalCases(file: string): RetrievalCase[] {
-  const cases: RetrievalCase[] = [];
+  return loadJsonl(file, retrievalCaseSchema);
+}
+
+/**
+ * Reads a JSONL file (one JSON object per line), validating each line with `schema`.
+ * Fails loudly with the line number on a bad line or a duplicate `id`.
+ */
+export function loadJsonl<T extends { id: string }>(file: string, schema: z.ZodType<T>): T[] {
+  const cases: T[] = [];
   const ids = new Set<string>();
   readFileSync(file, "utf8")
     .split("\n")
     .forEach((line, i) => {
       if (line.trim() === "") return;
-      const parsed = retrievalCaseSchema.safeParse(JSON.parse(line));
+      let json: unknown;
+      try {
+        json = JSON.parse(line);
+      } catch {
+        throw new Error(`${file}:${i + 1}: not valid JSON`);
+      }
+      const parsed = schema.safeParse(json);
       if (!parsed.success) {
-        throw new Error(`${file}:${i + 1}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+        const issue = parsed.error.issues[0];
+        throw new Error(
+          `${file}:${i + 1}: ${issue?.path.join(".") || "line"}: ${issue?.message ?? "invalid"}`,
+        );
       }
       if (ids.has(parsed.data.id))
         throw new Error(`${file}:${i + 1}: duplicate id ${parsed.data.id}`);
